@@ -2596,4 +2596,226 @@
         });
     }
     
+    // ---------------------------------------------------------
+    // 10. 網路逾時保護與失敗自動退回還原模組（單一獨立區塊）
+    // ---------------------------------------------------------
+    (function initUploadTimeoutAndDraftRestore() {
+        if (window.__auditTimeoutPatchApplied) return;
+        window.__auditTimeoutPatchApplied = true;
+
+        const UPLOAD_TIMEOUT_MS = 25000; // 單張照片上傳逾時上限（25秒）
+        const SAVE_TIMEOUT_MS = 15000;   // Firestore 寫入逾時上限（15秒）
+
+        let pendingRetryDraft = null; // 暫存「上一次送出但失敗」的表單與照片資料
+
+        function withTimeout(promise, ms, msg = '網路連線逾時，請稍後再試') {
+            let timer = null;
+            const timeoutPromise = new Promise((_, reject) => {
+                timer = setTimeout(() => {
+                    const err = new Error(msg);
+                    err.code = 'CUSTOM_TIMEOUT';
+                    reject(err);
+                }, ms);
+            });
+            return Promise.race([promise, timeoutPromise]).finally(() => {
+                if (timer) clearTimeout(timer);
+            });
+        }
+
+        // 將 File/Blob 塞回 <input type="file"> 並同步更新畫面預覽
+        function restoreFilesToInputs(entries, getTargets) {
+            entries.forEach(({ index, value }) => {
+                if (!value) return;
+                const { inputs, imgEl, iconEl, tagEl, tagText } = getTargets(index);
+
+                if (value instanceof File || value instanceof Blob) {
+                    const fileObj = (value instanceof File)
+                        ? value
+                        : new File([value], `photo_${index + 1}.jpg`, { type: value.type || 'image/jpeg' });
+
+                    try {
+                        const dt = new DataTransfer();
+                        dt.items.add(fileObj);
+                        inputs.forEach((inp) => { if (inp) inp.files = dt.files; });
+                    } catch {}
+
+                    const blobUrl = URL.createObjectURL(fileObj);
+                    if (imgEl) { imgEl.src = blobUrl; imgEl.style.display = 'block'; }
+                    if (iconEl) iconEl.style.display = 'none';
+                    if (tagEl) tagEl.innerHTML = tagText;
+                } else if (typeof value === 'string' && value.startsWith('http')) {
+                    if (imgEl) { imgEl.src = value; imgEl.style.display = 'block'; }
+                    if (iconEl) iconEl.style.display = 'none';
+                }
+            });
+        }
+
+        // 1. 攔截 uploadPhotosToStorage：加入逾時中斷 + 失敗前自動備份照片檔案
+        const origUpload = window.uploadPhotosToStorage;
+        if (typeof origUpload === 'function') {
+            window.uploadPhotosToStorage = async function(photos, kmlId, pointKey, kmlLayerName) {
+                const backupPhotos = Array.isArray(photos) ? [...photos] : [];
+                if (pendingRetryDraft) {
+                    pendingRetryDraft.photos = backupPhotos;
+                }
+                const totalTimeout = Math.max(UPLOAD_TIMEOUT_MS, backupPhotos.length * UPLOAD_TIMEOUT_MS);
+                return await withTimeout(
+                    origUpload.apply(this, arguments),
+                    totalTimeout,
+                    '照片上傳逾時，請檢查網路訊號'
+                );
+            };
+        }
+
+        // 2. 攔截 Swal.fire：在送出前擷取完整表單快照，若後續跳出錯誤則自動退回上一畫面並還原
+        const origSwalFire = Swal.fire.bind(Swal);
+        Swal.fire = async function(options, ...rest) {
+            // 情況 A：攔截到「錯誤」提示，且手邊有剛才失敗的草稿 -> 改顯示退回提示並重開表單
+            if (
+                pendingRetryDraft &&
+                options &&
+                typeof options === 'object' &&
+                (options.icon === 'error' || options.title === '錯誤')
+            ) {
+                const draft = pendingRetryDraft;
+                pendingRetryDraft = null;
+
+                await origSwalFire({
+                    icon: 'warning',
+                    title: '網路不穩，上傳失敗',
+                    text: '已保留您的拍照與填寫內容，將退回清查畫面。',
+                    confirmButtonText: '返回清查畫面'
+                });
+
+                if (draft.type === 'audit' && typeof window.openAuditEditor === 'function') {
+                    window.openAuditEditor(draft.isModifyMode);
+                } else if (draft.type === 'add' && typeof window.openAddPointModal === 'function') {
+                    window.openAddPointModal(draft.addArgs[0], draft.addArgs[1], draft.addArgs[2]);
+                }
+                return { isConfirmed: false, isDismissed: true };
+            }
+
+            // 情況 B：開啟「填寫/修改清查紀錄」或「新增點位」彈窗時，掛載送出快照與還原機制
+            if (options && typeof options === 'object' && typeof options.preConfirm === 'function') {
+                const htmlStr = String(options.html || '');
+                const titleStr = String(options.title || '');
+                const isAuditModal = htmlStr.includes('id="swal-status"');
+                const isAddModal = htmlStr.includes('id="add-point-name"');
+
+                if (isAuditModal || isAddModal) {
+                    const origDidOpen = options.didOpen;
+                    const origPreConfirm = options.preConfirm;
+
+                    options.didOpen = function(modalEl) {
+                        if (typeof origDidOpen === 'function') origDidOpen.apply(this, arguments);
+
+                        if (pendingRetryDraft && pendingRetryDraft.type === (isAuditModal ? 'audit' : 'add')) {
+                            const draft = pendingRetryDraft;
+                            pendingRetryDraft = null;
+
+                            if (isAuditModal) {
+                                const statusEl = document.getElementById('swal-status');
+                                const descEl = document.getElementById('swal-desc');
+                                const noteEl = document.getElementById('swal-note');
+                                if (statusEl && !statusEl.disabled && draft.status) statusEl.value = draft.status;
+                                if (descEl) descEl.value = draft.description || '';
+                                if (noteEl) noteEl.value = draft.note || '';
+
+                                restoreFilesToInputs(
+                                    (draft.photos || []).map((v, index) => ({ index, value: v })),
+                                    (i) => ({
+                                        inputs: [
+                                            document.getElementById(`audit-file-input-${i}`),
+                                            document.getElementById(`audit-gallery-input-${i}`)
+                                        ],
+                                        imgEl: document.getElementById(`audit-prev-${i}`),
+                                        iconEl: document.getElementById(`audit-icon-${i}`),
+                                        tagEl: document.getElementById(`audit-tag-${i}`),
+                                        tagText: '<span>🖼️</span> 新選擇'
+                                    })
+                                );
+                            } else {
+                                const nameEl = document.getElementById('add-point-name');
+                                const descEl = document.getElementById('add-point-desc');
+                                const remarkEl = document.getElementById('add-point-remark');
+                                if (nameEl) nameEl.value = draft.name || '';
+                                if (descEl) descEl.value = draft.description || '';
+                                if (remarkEl) remarkEl.value = draft.remark || '';
+
+                                restoreFilesToInputs(
+                                    (draft.photos || []).map((v, index) => ({ index, value: v })),
+                                    (i) => ({
+                                        inputs: [document.getElementById(`add-photo-input-${i}`)],
+                                        imgEl: document.getElementById(`add-prev-${i}`),
+                                        iconEl: document.getElementById(`add-icon-${i}`),
+                                        tagEl: document.getElementById(`add-tag-text-${i}`),
+                                        tagText: '已選取'
+                                    })
+                                );
+                            }
+                        }
+                    };
+
+                    options.preConfirm = function() {
+                        const result = origPreConfirm.apply(this, arguments);
+                        if (result && typeof result === 'object') {
+                            if (isAuditModal) {
+                                pendingRetryDraft = {
+                                    type: 'audit',
+                                    isModifyMode: titleStr.includes('修改'),
+                                    status: result.status,
+                                    description: result.description,
+                                    note: result.note,
+                                    photos: Array.isArray(result.photos) ? [...result.photos] : []
+                                };
+                            } else {
+                                pendingRetryDraft = {
+                                    type: 'add',
+                                    addArgs: result.isEditMode
+                                        ? [{
+                                            kmlId: result.kmlId,
+                                            lat: result.lat,
+                                            lng: result.lng,
+                                            isEditMode: true,
+                                            pointKey: result.oldPointKey || result.name,
+                                            name: result.name,
+                                            description: result.description,
+                                            note: result.remark
+                                        }, null, null]
+                                        : [result.kmlId, result.lat, result.lng],
+                                    name: result.name,
+                                    description: result.description,
+                                    remark: result.remark,
+                                    photos: Array.isArray(result.photos) ? [...result.photos] : []
+                                };
+                            }
+                        }
+                        return result;
+                    };
+                }
+            }
+
+            // 情況 C：若跳出「更新成功」或「新增清查點位成功」，代表已順利完成，清除草稿暫存
+            if (options && typeof options === 'object' && options.icon === 'success') {
+                pendingRetryDraft = null;
+            }
+
+            return origSwalFire(options, ...rest);
+        };
+
+        // 3. 為 Firestore .set() 加上寫入逾時保護，避免照片傳完後寫入資料庫卡死
+        if (typeof firebase !== 'undefined' && firebase.firestore) {
+            const origDoc = firebase.firestore.Firestore.prototype.doc;
+            firebase.firestore.Firestore.prototype.doc = function(...args) {
+                const docRef = origDoc.apply(this, args);
+                if (docRef && typeof docRef.set === 'function' && !docRef.__timeoutWrapped) {
+                    const origSet = docRef.set.bind(docRef);
+                    docRef.set = function(data, opts) {
+                        return withTimeout(origSet(data, opts), SAVE_TIMEOUT_MS, '資料寫入逾時，請檢查網路');
+                    };
+                    docRef.__timeoutWrapped = true;
+                }
+                return docRef;
+            };
+        }
 })();
