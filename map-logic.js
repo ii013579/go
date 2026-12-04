@@ -1,4 +1,4 @@
-// map-logic.js v3.61
+// map-logic.js v3.62
 
 (function () {
     'use strict';
@@ -130,7 +130,7 @@
         // 縮放控制（右上）
         L.control.zoom({ position: 'topright' }).addTo(ns.map);
 
-        // 自定義定位控制（定位目前位置 / 常開定位 / 畫面切換暫停與恢復）
+        // 自定義定位控制（開啟網頁自動定位 / 常開定位 / 畫面切換暫停與恢復）
         const LocateMeControl = L.Control.extend({
             _userLocationMarker: null,
             _userLocationCircle: null,
@@ -159,6 +159,9 @@
                 this._visibilityHandler = this._handleVisibilityChange.bind(this);
                 document.addEventListener('visibilitychange', this._visibilityHandler);
 
+                // 開啟網頁加入控制項後立即啟動定位與顯示藍點
+                this._activateTracking(true);
+
                 return container;
             },
 
@@ -172,15 +175,19 @@
                 this._resetWatchAndAnimation(true);
             },
 
-            // 點擊按鈕：啟用常開定位並進入「定位中（紅底）」
+            // 啟動或重新觸發常開定位
+            _activateTracking: function (shouldCenterFirstView = true) {
+                this._trackingEnabled = true;
+                this._firstViewCentered = !shouldCenterFirstView;
+                this._setLocatingState(true);
+                this._startWatchLoop();
+            },
+
+            // 點擊按鈕：重新定位目前位置並進入「定位中（紅底）」
             _handleLocateClick: function (e) {
                 L.DomEvent.stopPropagation(e);
                 L.DomEvent.preventDefault(e);
-
-                this._trackingEnabled = true;
-                this._firstViewCentered = false;
-                this._setLocatingState(true);
-                this._startWatchLoop();
+                this._activateTracking(true);
             },
 
             // 畫面離開時暫停定位；回到畫面時立即重新定位
@@ -191,9 +198,7 @@
                     this._setLocatingState(false);
                     this._resetWatchAndAnimation(true);
                 } else {
-                    this._firstViewCentered = false;
-                    this._setLocatingState(true);
-                    this._startWatchLoop();
+                    this._activateTracking(true);
                 }
             },
 
