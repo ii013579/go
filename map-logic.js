@@ -1,4 +1,4 @@
-// map-logic.js v3.62
+// map-logic.js v3.64
 
 (function () {
     'use strict';
@@ -175,8 +175,9 @@
                 this._resetWatchAndAnimation(true);
             },
 
-            // 啟動或重新觸發常開定位
+            // 啟動或重新觸發常開定位：先清掉舊藍點，避免重複疊加
             _activateTracking: function (shouldCenterFirstView = true) {
+                this._clearLocationMarkers();
                 this._trackingEnabled = true;
                 this._firstViewCentered = !shouldCenterFirstView;
                 this._setLocatingState(true);
@@ -489,6 +490,38 @@
 
         const canvasRenderer = L.canvas({ padding: 0.1 });
 
+        // 單點追蹤狀態（記錄目前高亮的點位與標籤）
+        let selectedDot = null;
+        let activeLabelSpan = null;
+
+        const resetDotStyle = (dot) => {
+            if (!dot || !dot.feature) return;
+            dot.setStyle({
+                ...defaultStyle,
+                radius: dot.feature.properties?.radius || defaultStyle.radius,
+                fillColor: dot.feature.properties?.fillColor || defaultStyle.fillColor,
+                fillOpacity: dot.feature.properties?.fillOpacity ?? defaultStyle.fillOpacity,
+                color: dot.feature.properties?.color || defaultStyle.color,
+                weight: defaultStyle.weight
+            });
+        };
+
+        const clearDotSelection = () => {
+            window.currentSelectedPoint = null;
+            if (selectedDot) {
+                resetDotStyle(selectedDot);
+                selectedDot = null;
+            }
+            if (activeLabelSpan) {
+                activeLabelSpan.classList.remove('label-active');
+                activeLabelSpan = null;
+            }
+            document.querySelectorAll('.marker-label span.label-active').forEach(s => {
+                s.classList.remove('label-active');
+            });
+            ns.navButtons.clearLayers();
+        };
+
         // 3. 逐一繪製 Feature
         geojsonFeatures.forEach(feature => {
             const type = feature?.geometry?.type;
@@ -517,30 +550,29 @@
 
                 dot.feature = feature;
 
-                // 點擊事件：選取高亮與發送選取點位
+                // 點擊事件：選取高亮與發送選取點位（單點追蹤，不遍歷全部點位）
                 dot.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
 
                     window.currentSelectedPoint = feature;
 
-                    // 重置所有點位為原始 feature 樣式
-                    ns.markers.eachLayer(layer => {
-                        if (layer instanceof L.CircleMarker && layer.feature) {
-                            layer.setStyle({
-                                ...defaultStyle,
-                                fillColor: layer.feature.properties?.fillColor || defaultStyle.fillColor,
-                                color: layer.feature.properties?.color || defaultStyle.color,
-                                weight: defaultStyle.weight
-                            });
-                        }
-                    });
+                    if (selectedDot && selectedDot !== dot) {
+                        resetDotStyle(selectedDot);
+                    }
+                    selectedDot = dot;
 
                     // 高亮當前點 (套用黃色邊框)
                     dot.setStyle({ weight: 4, color: '#ffff00' });
 
-                    document.querySelectorAll('.marker-label span').forEach(s => s.classList.remove('label-active'));
+                    if (activeLabelSpan) {
+                        activeLabelSpan.classList.remove('label-active');
+                        activeLabelSpan = null;
+                    }
                     const targetSpan = document.getElementById(labelId);
-                    if (targetSpan) targetSpan.classList.add('label-active');
+                    if (targetSpan) {
+                        targetSpan.classList.add('label-active');
+                        activeLabelSpan = targetSpan;
+                    }
 
                     if (typeof window.createNavButton === 'function') {
                         window.createNavButton(latlng, name);
@@ -583,22 +615,12 @@
             }
         });
 
-        // 4. 點擊地圖空白處：解除點位選取高亮
-        ns.map.off('click').on('click', () => {
-            window.currentSelectedPoint = null;
-            ns.markers.eachLayer(layer => {
-                if (layer instanceof L.CircleMarker && layer.feature) {
-                    layer.setStyle({
-                        ...defaultStyle,
-                        fillColor: layer.feature.properties?.fillColor || defaultStyle.fillColor,
-                        color: layer.feature.properties?.color || defaultStyle.color,
-                        weight: defaultStyle.weight
-                    });
-                }
-            });
-            document.querySelectorAll('.marker-label span').forEach(s => s.classList.remove('label-active'));
-            ns.navButtons.clearLayers();
-        });
+        // 4. 點擊地圖空白處：解除點位選取高亮（避免重複綁定 map 事件）
+        if (ns._clearSelectionHandler) {
+            ns.map.off('click', ns._clearSelectionHandler);
+        }
+        ns._clearSelectionHandler = clearDotSelection;
+        ns.map.on('click', ns._clearSelectionHandler);
 
         // 保存傳入的圖層資料
         ns.allKmlFeatures = geojsonFeatures;
