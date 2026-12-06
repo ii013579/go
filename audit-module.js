@@ -513,102 +513,152 @@
     });
 
     // ---------------------------------------------------------
-    // 3. CSV 報告生成構建器 (獨立模組，強制 UTC+8 台灣時間)
+    // 3. Excel (.xlsx) 報告生成構建器 (強制 UTC+8 台灣時間)
     // ---------------------------------------------------------
-    function buildCsvContent(kmlId, kmlLayerName, maxPhotos) {
+    function buildReportRows(kmlId, kmlLayerName, maxPhotos) {
         const activeKmlId = kmlId || window.currentActiveKmlId || window.mapNamespace?.currentKmlLayerId;
         const records = window.auditLayersState?.[activeKmlId] || {};
         const features = window.mapNamespace?.allKmlFeatures || [];
-
+    
         const getCleanPhotoName = (url) => {
             if (!url) return "";
             try {
-                return (decodeURIComponent(String(url)).split("?")[0].split("/").pop() || "").replace(/\.[^/.]+$/, "").replace(/"/g, '""');
+                const raw = decodeURIComponent(String(url)).split("?")[0].split("#")[0];
+                const fileName = raw.split("/").pop() || "";
+                return fileName.replace(/\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)$/i, "");
             } catch {
-                return String(url).replace(/"/g, '""');
+                return String(url);
             }
         };
-
-        const photoCount = parseInt(maxPhotos, 10) || 2;
-        let headerArr = ["點名", "經度", "緯度", "設備狀態", "敘述"];
-        for (let i = 1; i <= photoCount; i++) headerArr.push(`照片${i}`);
-        headerArr.push("備註");
-        headerArr.push("清查時間");
-        
-        let csvContent = "\uFEFF" + headerArr.join(",") + "\n";
+    
+        const formatTaipeiTime = (updatedAt) => {
+            if (!updatedAt) return "";
+            try {
+                const dateObj = typeof updatedAt.toDate === "function"
+                    ? updatedAt.toDate()
+                    : new Date(updatedAt);
+                if (Number.isNaN(dateObj.getTime())) return "";
+                return dateObj.toLocaleString("sv", { timeZone: "Asia/Taipei" });
+            } catch {
+                return "";
+            }
+        };
+    
+        const parsedMaxPhotos = parseInt(maxPhotos, 10);
+        const photoCount = Number.isNaN(parsedMaxPhotos) || parsedMaxPhotos < 0 ? 2 : parsedMaxPhotos;
+    
+        const headerArr = ["點名", "經度", "緯度", "設備狀態", "敘述"];
+        for (let i = 1; i <= photoCount; i++) {
+            headerArr.push(`照片${i}`);
+        }
+        headerArr.push("備註", "清查時間");
+    
         const featureMap = new Map();
-
-        if (Array.isArray(features)) {
-            features.forEach(f => {
-                const key = getPointKey(f.properties, f.id);
+        if (Array.isArray(features) && typeof getPointKey === "function") {
+            features.forEach((f) => {
+                const key = getPointKey(f?.properties, f?.id);
                 if (key) featureMap.set(String(key), f);
             });
         }
-
-        new Set([...featureMap.keys(), ...Object.keys(records)]).forEach(pointKey => {
+    
+        const allPointKeys = new Set([...featureMap.keys(), ...Object.keys(records)]);
+        const rows = [headerArr];
+    
+        allPointKeys.forEach((pointKey) => {
             if (!pointKey) return;
-            const record = records[pointKey]; 
+            const record = records[pointKey];
             const feature = featureMap.get(pointKey);
-            let rowArr = [`"${String(pointKey).replace(/"/g, '""')}"`];
-
-            rowArr.push(`"${record?.lng ?? feature?.geometry?.coordinates?.[0] ?? ""}"`);
-            rowArr.push(`"${record?.lat ?? feature?.geometry?.coordinates?.[1] ?? ""}"`);
-
-            const pointDesc = record?.description || record?.desc || "";
-
-            let formattedTime = "";
-            if (record?.updatedAt) {
-                try {
-                    const dateObj = record.updatedAt.toDate ? record.updatedAt.toDate() : new Date(record.updatedAt);
-                    if (!isNaN(dateObj.getTime())) {
-                        formattedTime = dateObj.toLocaleString('sv', { timeZone: 'Asia/Taipei' });
-                    }
-                } catch {
-                    formattedTime = "";
-                }
-            }
-
+    
+            const lng = record?.lng ?? feature?.geometry?.coordinates?.[0] ?? "";
+            const lat = record?.lat ?? feature?.geometry?.coordinates?.[1] ?? "";
+            const pointDesc = record?.description ?? record?.desc ?? "";
+            const formattedTime = formatTaipeiTime(record?.updatedAt);
+    
             if (record) {
-                rowArr.push(`"${String(record.deviceStatus || record.status || '正常').replace(/"/g, '""')}"`);
-                rowArr.push(`"${String(pointDesc).replace(/"/g, '""')}"`);
-                for (let i = 0; i < photoCount; i++) rowArr.push(`"${getCleanPhotoName(record.photos?.[i])}"`);
-                rowArr.push(`"${String(record.remark || record.note || "").replace(/"/g, '""')}"`);
-                rowArr.push(`"${formattedTime}"`);
+                const status = record.deviceStatus || record.status || "正常";
+                const remark = record.remark ?? record.note ?? "";
+                const rowArr = [String(pointKey), lng, lat, String(status), String(pointDesc)];
+    
+                for (let i = 0; i < photoCount; i++) {
+                    rowArr.push(getCleanPhotoName(record.photos?.[i]));
+                }
+                rowArr.push(String(remark), formattedTime);
+                rows.push(rowArr);
             } else {
-                rowArr.push('""');
-                rowArr.push('""');
-                for (let i = 0; i < photoCount; i++) rowArr.push('""');
-                rowArr.push('""');
-                rowArr.push('""');
+                const rowArr = [String(pointKey), lng, lat, "", ""];
+                for (let i = 0; i < photoCount; i++) {
+                    rowArr.push("");
+                }
+                rowArr.push("", "");
+                rows.push(rowArr);
             }
-            csvContent += rowArr.join(",") + "\n";
         });
-
-        return csvContent;
+    
+        return rows;
     }
-
-    async function generateLayerCsvReport(kmlId, kmlLayerName, maxPhotos) {
-        const csvContent = buildCsvContent(kmlId, kmlLayerName, maxPhotos);
+    
+    function buildXlsxArrayBuffer(kmlId, kmlLayerName, maxPhotos) {
+        if (typeof XLSX === "undefined") {
+            throw new Error("SheetJS (XLSX) 尚未載入");
+        }
+    
+        const rows = buildReportRows(kmlId, kmlLayerName, maxPhotos);
+        const worksheet = XLSX.utils.aoa_to_sheet(rows);
+    
+        // 設定基本欄寬，避免 Excel 開啟時日期與經緯度被擠成 ###
+        const colCount = rows[0]?.length || 0;
+        worksheet["!cols"] = Array.from({ length: colCount }, (_, idx) => {
+            if (idx === 0) return { wch: 18 }; // 點名
+            if (idx === 1 || idx === 2) return { wch: 14 }; // 經緯度
+            if (idx === 4) return { wch: 24 }; // 敘述
+            if (idx === colCount - 1) return { wch: 20 }; // 清查時間
+            return { wch: 15 };
+        });
+    
+        const workbook = XLSX.utils.book_new();
+        const sheetName = (kmlLayerName || "清查總表").replace(/[\\/?*[\]:]/g, "_").slice(0, 31);
+        XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+    
+        return XLSX.write(workbook, { bookType: "xlsx", type: "array" });
+    }
+    
+    async function generateLayerXlsxReport(kmlId, kmlLayerName, maxPhotos) {
+        const xlsxBuffer = buildXlsxArrayBuffer(kmlId, kmlLayerName, maxPhotos);
+        const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        const safeLayerName = (kmlLayerName || "default_layer").replace(/[\\/:*?"<>|]/g, "_");
+        const storageRoot = (typeof STORAGE_ROOT === "string" && STORAGE_ROOT.trim())
+            ? STORAGE_ROOT.trim().replace(/^\/+|\/+$/g, "")
+            : "audit_reports";
+    
         try {
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
-            const safeLayerName = kmlLayerName || 'default_layer';
-            if (!firebase?.storage) throw new Error("Firebase Storage SDK 未初始化");
-
-            return await firebase.storage().ref().child(`${STORAGE_ROOT}/${safeLayerName}/${safeLayerName}_清查總表.csv`).put(blob, { contentType: 'text/csv' });
+            const blob = new Blob([xlsxBuffer], { type: mimeType });
+            if (!firebase?.storage) {
+                throw new Error("Firebase Storage SDK 未初始化");
+            }
+    
+            const storagePath = `${storageRoot}/${safeLayerName}/${safeLayerName}_清查總表.xlsx`;
+            return await firebase.storage().ref().child(storagePath).put(blob, {
+                contentType: mimeType
+            });
         } catch {
-            window.downloadCsvFallback?.(csvContent, `${kmlLayerName || '清查'}_總表.csv`);
+            window.downloadXlsxFallback?.(xlsxBuffer, `${safeLayerName}_總表.xlsx`);
+            return null;
         }
     }
-
-    window.downloadCsvFallback = function(csvData, filename) {
+    
+    window.downloadXlsxFallback = function (xlsxBuffer, filename) {
+        const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        const blob = new Blob([xlsxBuffer], { type: mimeType });
+        const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob([csvData], { type: 'text/csv;charset=utf-8;' }));
-        link.download = filename;
+        link.href = url;
+        link.download = filename || "清查總表.xlsx";
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
-
+    
     // ---------------------------------------------------------
     // 4-1. 清查管理對話框與開關
     // ---------------------------------------------------------
@@ -1351,6 +1401,7 @@
 
     function scheduleBackgroundPhotoCleanup(resObj, kmlId, pointKey) {
         const pendingPhotosBuffer = resObj && Array.isArray(resObj.photos) ? resObj.photos : null;
+        const bufferedCount = pendingPhotosBuffer ? pendingPhotosBuffer.length : 0;
         if (resObj) {
             resObj.photos = null;
         }
@@ -1362,7 +1413,15 @@
                     pendingPhotosBuffer.length = 0;
                 }
                 clearPointAuditTempPhotos(kmlId, pointKey);
-            } catch {}
+                console.log('[已釋放相片記憶體]', {
+                    kmlId,
+                    pointKey,
+                    clearedBufferCount: bufferedCount,
+                    at: new Date().toISOString()
+                });
+            } catch (err) {
+                console.warn('[釋放相片記憶體異常]', err);
+            }
         }, 50);
     }
 
@@ -2007,16 +2066,32 @@
     }
 
     // ---------------------------------------------------------
-    // 7-2. 打包 Firebase Storage 照片 (拍照時間預設不勾選 + 修正下拉框垂直置中)
+    // 7-2-1. 只下載清查總表 (.xlsx / .csv 備援)
     // ---------------------------------------------------------
-    window.downloadAuditPhotosZip = async function(kmlId) {
-        if (typeof JSZip === 'undefined' || typeof saveAs === 'undefined') {
-            return Swal.fire('套件缺失', '請確保 HTML 已引入 JSZip 與 FileSaver 套件！', 'error');
+    function downloadAuditSheetOnly(kmlId, cleanLayerName) {
+        const targetPhotosCount = getSafeAuditConfig(kmlId).targetPhotos || 2;
+        const safeName = (cleanLayerName || 'default_layer').replace(/[\\/:*?"<>|]/g, '_');
+
+        if (typeof buildXlsxArrayBuffer === 'function' && typeof XLSX !== 'undefined') {
+            const xlsxBuffer = buildXlsxArrayBuffer(kmlId, safeName, targetPhotosCount);
+            const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+            saveAs(new Blob([xlsxBuffer], { type: mimeType }), `${safeName}_清查總表.xlsx`);
+            return;
         }
 
-        const cleanLayerName = getLayerFolderName(kmlId, kmlId);
-        const storageFolderPath = `${STORAGE_ROOT}/${cleanLayerName}`;
+        if (typeof buildCsvContent === 'function') {
+            const csvData = buildCsvContent(kmlId, safeName, targetPhotosCount);
+            saveAs(new Blob([csvData], { type: 'text/csv;charset=utf-8;' }), `${safeName}_清查總表.csv`);
+            return;
+        }
 
+        throw new Error('找不到清查總表產生函式（buildXlsxArrayBuffer 或 buildCsvContent）');
+    }
+
+    // ---------------------------------------------------------
+    // 7-2-2. 打包方式與水印設定彈窗（含實拍底圖背景預覽）
+    // ---------------------------------------------------------
+    async function promptAuditPackAndWatermarkSettings(kmlId, cleanLayerName, storageFolderPath) {
         let previewSampleImg = null;
         let previewSamplePoint = 'NVA015';
         let previewSampleTime = new Date().toLocaleString('sv', { timeZone: 'Asia/Taipei' });
@@ -2028,7 +2103,8 @@
             const statusEl = document.getElementById('swal-wm-preview-status');
             if (!canvas) return;
 
-            const enabled = !!document.getElementById('swal-wm-enable')?.checked;
+            const selectedMode = document.querySelector('input[name="swal-pack-mode"]:checked')?.value;
+            const enabled = selectedMode === 'photo_watermark_xlsx';
             const showPoint = !!document.getElementById('swal-wm-chk-point')?.checked;
             const showTime = !!document.getElementById('swal-wm-chk-time')?.checked;
             const showPrefix = !!document.getElementById('swal-wm-chk-prefix')?.checked;
@@ -2129,7 +2205,8 @@
                 // 背景預覽失敗不影響主流程
             } finally {
                 isPreviewLoading = false;
-                if (!isModalClosed && document.getElementById('swal-wm-enable')?.checked) {
+                const selectedMode = document.querySelector('input[name="swal-pack-mode"]:checked')?.value;
+                if (!isModalClosed && selectedMode === 'photo_watermark_xlsx') {
                     renderWatermarkPreview();
                 }
             }
@@ -2145,14 +2222,22 @@
         const cellStyle = 'padding: 5px 4px; border-right: 1.5px solid #cbd5e1; min-width: 0;';
         const lastCellStyle = 'padding: 5px 4px; min-width: 0;';
 
-        const { value: watermarkSettings } = await Swal.fire({
-            title: '📸 打包照片與水印設定',
+        const { value: packOptions } = await Swal.fire({
+            title: '📦 選擇匯出 / 打包方式',
             html: `
                 <div style="text-align: left; font-size: 12px;" class="audit-form-container">
-                    <div style="margin-bottom: 8px; padding: 7px 10px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 6px;">
-                        <label style="cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0; font-size: 14px;">
-                            <input type="checkbox" id="swal-wm-enable" style="width: 18px; height: 18px; cursor: pointer;">
-                            <span>加上浮水印</span>
+                    <div style="margin-bottom: 8px; padding: 8px 10px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 6px; display: flex; flex-direction: column; gap: 7px;">
+                        <label style="cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0; font-size: 13px;">
+                            <input type="radio" name="swal-pack-mode" value="photo_xlsx" checked style="width: 16px; height: 16px; cursor: pointer;">
+                            <span>1. 打包相片 + xlsx</span>
+                        </label>
+                        <label style="cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0; font-size: 13px;">
+                            <input type="radio" name="swal-pack-mode" value="photo_watermark_xlsx" style="width: 16px; height: 16px; cursor: pointer;">
+                            <span>2. 相片 + 水印 + xlsx</span>
+                        </label>
+                        <label style="cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0; font-size: 13px;">
+                            <input type="radio" name="swal-pack-mode" value="xlsx_only" style="width: 16px; height: 16px; cursor: pointer;">
+                            <span>3. 只下載 xlsx</span>
                         </label>
                     </div>
 
@@ -2222,11 +2307,11 @@
                     </div>
                 </div>`,
             showCancelButton: true,
-            confirmButtonText: '開始打包下載',
+            confirmButtonText: '確定',
             cancelButtonText: '取消',
             focusConfirm: false,
             didOpen: () => {
-                const enableChk = document.getElementById('swal-wm-enable');
+                const modeRadios = document.querySelectorAll('input[name="swal-pack-mode"]');
                 const panelEl = document.getElementById('swal-wm-options-panel');
                 const pointChk = document.getElementById('swal-wm-chk-point');
                 const timeChk = document.getElementById('swal-wm-chk-time');
@@ -2250,13 +2335,17 @@
                     renderWatermarkPreview();
                 };
 
-                const togglePanel = () => {
-                    const isChecked = !!enableChk?.checked;
-                    if (panelEl) panelEl.style.display = isChecked ? 'block' : 'none';
-                    if (isChecked) renderWatermarkPreview();
+                const togglePanelByMode = () => {
+                    const selectedMode = document.querySelector('input[name="swal-pack-mode"]:checked')?.value;
+                    const showWm = selectedMode === 'photo_watermark_xlsx';
+                    if (panelEl) panelEl.style.display = showWm ? 'block' : 'none';
+                    if (Swal.isValidationMessageVisible()) Swal.resetValidationMessage();
+                    if (showWm) renderWatermarkPreview();
                 };
 
-                enableChk?.addEventListener('change', togglePanel);
+                modeRadios.forEach(radio => {
+                    radio.addEventListener('change', togglePanelByMode);
+                });
                 pointChk?.addEventListener('change', renderWatermarkPreview);
                 timeChk?.addEventListener('change', renderWatermarkPreview);
                 prefixChk?.addEventListener('change', renderWatermarkPreview);
@@ -2290,9 +2379,11 @@
                 isModalClosed = true;
             },
             preConfirm: () => {
-                const enabled = document.getElementById('swal-wm-enable').checked;
-                if (!enabled) {
+                const mode = document.querySelector('input[name="swal-pack-mode"]:checked')?.value || 'photo_xlsx';
+
+                if (mode !== 'photo_watermark_xlsx') {
                     return {
+                        mode,
                         enabled: false,
                         showPoint: false,
                         showTime: false,
@@ -2312,7 +2403,7 @@
                 const fontSize = parseInt(document.getElementById('swal-wm-size').value, 10);
 
                 if (!showPoint && !showTime) {
-                    Swal.showValidationMessage('已勾選加上浮水印，請至少勾選一項水印內容！');
+                    Swal.showValidationMessage('已選擇加上浮水印，請至少勾選一項水印內容！');
                     return false;
                 }
                 if (!fontSize || fontSize < 1 || fontSize > 100) {
@@ -2321,6 +2412,7 @@
                 }
 
                 return {
+                    mode,
                     enabled: true,
                     showPoint,
                     showTime,
@@ -2334,7 +2426,39 @@
             }
         });
 
-        if (!watermarkSettings) return;
+        return packOptions || null;
+    }
+
+    // ---------------------------------------------------------
+    // 7-2-3. 打包 Firebase Storage 照片與總表 ZIP
+    // ---------------------------------------------------------
+    window.downloadAuditPhotosZip = async function(kmlId) {
+        if (typeof JSZip === 'undefined' || typeof saveAs === 'undefined') {
+            return Swal.fire('套件缺失', '請確保 HTML 已引入 JSZip 與 FileSaver 套件！', 'error');
+        }
+
+        const cleanLayerName = getLayerFolderName(kmlId, kmlId);
+        const storageFolderPath = `${STORAGE_ROOT}/${cleanLayerName}`;
+        const packOptions = await promptAuditPackAndWatermarkSettings(kmlId, cleanLayerName, storageFolderPath);
+        if (!packOptions) return;
+
+        if (packOptions.mode === 'xlsx_only') {
+            try {
+                downloadAuditSheetOnly(kmlId, cleanLayerName);
+                return Swal.fire({
+                    icon: 'success',
+                    title: '清查總表已下載',
+                    timer: 1800,
+                    showConfirmButton: false
+                });
+            } catch (error) {
+                return Swal.fire({
+                    icon: 'error',
+                    title: '下載清查總表失敗',
+                    text: error.message || '發生未知錯誤'
+                });
+            }
+        }
 
         let isCancelled = false;
 
@@ -2364,7 +2488,6 @@
         const progressEl = document.getElementById('zip-progress-text');
 
         try {
-            const storageFolderPath = `${STORAGE_ROOT}/${cleanLayerName}`;
             const listResult = await firebase.storage().ref(storageFolderPath).listAll();
             if (isCancelled) return;
 
@@ -2379,10 +2502,21 @@
             const rootFolder = zip.folder(cleanLayerName);
 
             const targetPhotosCount = getSafeAuditConfig(kmlId).targetPhotos || 2;
-            const csvData = buildCsvContent(kmlId, cleanLayerName, targetPhotosCount);
-            rootFolder.file(`${cleanLayerName}_清查總表.csv`, csvData);
+            let reportFileName = `${cleanLayerName}_清查總表.xlsx`;
+            let reportData;
 
-            const needWatermark = !!(watermarkSettings.enabled && (watermarkSettings.showPoint || watermarkSettings.showTime));
+            if (typeof buildXlsxArrayBuffer === 'function' && typeof XLSX !== 'undefined') {
+                reportData = buildXlsxArrayBuffer(kmlId, cleanLayerName, targetPhotosCount);
+            } else if (typeof buildCsvContent === 'function') {
+                reportFileName = `${cleanLayerName}_清查總表.csv`;
+                reportData = buildCsvContent(kmlId, cleanLayerName, targetPhotosCount);
+            }
+
+            if (reportData) {
+                rootFolder.file(reportFileName, reportData);
+            }
+
+            const needWatermark = !!(packOptions.enabled && (packOptions.showPoint || packOptions.showTime));
             const records = needWatermark ? (window.auditLayersState?.[kmlId] || {}) : {};
             let completedCount = 0, failCount = 0;
 
@@ -2417,14 +2551,14 @@
                     if (isCancelled) return;
 
                     imageBlob = await addWatermarkToImage(imageBlob, {
-                        showPoint: watermarkSettings.showPoint,
-                        showTime: watermarkSettings.showTime,
-                        showPrefix: watermarkSettings.showPrefix,
-                        position: watermarkSettings.position,
-                        customFontSize: watermarkSettings.fontSize,
-                        fontColor: watermarkSettings.fontColor,
-                        bgColor: watermarkSettings.bgColor,
-                        transparentBg: watermarkSettings.transparentBg,
+                        showPoint: packOptions.showPoint,
+                        showTime: packOptions.showTime,
+                        showPrefix: packOptions.showPrefix,
+                        position: packOptions.position,
+                        customFontSize: packOptions.fontSize,
+                        fontColor: packOptions.fontColor,
+                        bgColor: packOptions.bgColor,
+                        transparentBg: packOptions.transparentBg,
                         pointName: parsedPointKey,
                         photoTime: storageTime
                     });
@@ -2464,7 +2598,8 @@
                 });
             }
 
-            if (completedCount - failCount === 0) throw new Error('所有檔案下載皆失敗，請確認網路連線或 CORS 設定。');
+            const successCount = completedCount - failCount;
+            if (successCount === 0) throw new Error('所有檔案下載皆失敗，請確認網路連線或 CORS 設定。');
             if (progressEl) progressEl.textContent = '檔案下載完成，正在產生 ZIP...';
 
             const zipBlob = await zip.generateAsync(
@@ -2485,7 +2620,7 @@
             Swal.fire({
                 icon: failCount > 0 ? 'warning' : 'success',
                 title: '打包下載完成！',
-                text: failCount > 0 ? `成功打包 ${completedCount - failCount} 個檔案，失敗 ${failCount} 個` : `已成功下載 ${completedCount} 個照片檔案與 CSV 清冊`,
+                text: failCount > 0 ? `成功打包 ${successCount} 個檔案，失敗 ${failCount} 個` : `已成功下載 ${successCount} 個照片檔案與清查總表`,
                 timer: 2500,
                 showConfirmButton: false
             });
@@ -2596,37 +2731,17 @@
         });
     }
     
-// ---------------------------------------------------------
-    // 10. 網路逾時保護與失敗自動退回還原模組（細分 10-A ~ 10-E）
+    // ---------------------------------------------------------
+    // 10. 網路逾時保護與失敗自動退回還原模組（單一獨立區塊）
     // ---------------------------------------------------------
     (function initUploadTimeoutAndDraftRestore() {
         if (window.__auditTimeoutPatchApplied) return;
         window.__auditTimeoutPatchApplied = true;
 
-        // -----------------------------------------------------
-        // 10-A. 逾時工具與草稿／Blob 記憶體釋放
-        // -----------------------------------------------------
         const UPLOAD_TIMEOUT_MS = 25000; // 單張照片上傳逾時上限（25秒）
         const SAVE_TIMEOUT_MS = 15000;   // Firestore 寫入逾時上限（15秒）
 
-        let pendingRetryDraft = null;
-        let restoredBlobUrls = [];
-
-        function clearRestoredBlobUrls() {
-            restoredBlobUrls.forEach((u) => {
-                try { URL.revokeObjectURL(u); } catch {}
-            });
-            restoredBlobUrls = [];
-        }
-
-        function releaseDraftMemory() {
-            if (pendingRetryDraft && Array.isArray(pendingRetryDraft.photos)) {
-                pendingRetryDraft.photos.fill(null);
-                pendingRetryDraft.photos.length = 0;
-            }
-            pendingRetryDraft = null;
-            clearRestoredBlobUrls();
-        }
+        let pendingRetryDraft = null; // 暫存「上一次送出但失敗」的表單與照片資料
 
         function withTimeout(promise, ms, msg = '網路連線逾時，請稍後再試') {
             let timer = null;
@@ -2642,11 +2757,8 @@
             });
         }
 
-        // -----------------------------------------------------
-        // 10-B. 已選/已拍相片還原至 Input 與預覽元素
-        // -----------------------------------------------------
+        // 將 File/Blob 塞回 <input type="file"> 並同步更新畫面預覽
         function restoreFilesToInputs(entries, getTargets) {
-            clearRestoredBlobUrls();
             entries.forEach(({ index, value }) => {
                 if (!value) return;
                 const { inputs, imgEl, iconEl, tagEl, tagText } = getTargets(index);
@@ -2656,24 +2768,13 @@
                         ? value
                         : new File([value], `photo_${index + 1}.jpg`, { type: value.type || 'image/jpeg' });
 
-                    let assignedToInput = false;
                     try {
                         const dt = new DataTransfer();
                         dt.items.add(fileObj);
-                        inputs.forEach((inp) => {
-                            if (inp) {
-                                inp.files = dt.files;
-                                if (inp.files && inp.files.length > 0) assignedToInput = true;
-                            }
-                        });
+                        inputs.forEach((inp) => { if (inp) inp.files = dt.files; });
                     } catch {}
 
-                    if (!assignedToInput && imgEl) {
-                        imgEl.__restoredFileObj = fileObj;
-                    }
-
                     const blobUrl = URL.createObjectURL(fileObj);
-                    restoredBlobUrls.push(blobUrl);
                     if (imgEl) { imgEl.src = blobUrl; imgEl.style.display = 'block'; }
                     if (iconEl) iconEl.style.display = 'none';
                     if (tagEl) tagEl.innerHTML = tagText;
@@ -2684,86 +2785,7 @@
             });
         }
 
-        function applyDraftToOpenedModal(isAuditModal, draft) {
-            if (isAuditModal) {
-                const statusEl = document.getElementById('swal-status');
-                const descEl = document.getElementById('swal-desc');
-                const noteEl = document.getElementById('swal-note');
-                if (statusEl && !statusEl.disabled && draft.status) statusEl.value = draft.status;
-                if (descEl) descEl.value = draft.description || '';
-                if (noteEl) noteEl.value = draft.note || '';
-
-                restoreFilesToInputs(
-                    (draft.photos || []).map((v, index) => ({ index, value: v })),
-                    (i) => ({
-                        inputs: [
-                            document.getElementById(`audit-file-input-${i}`),
-                            document.getElementById(`audit-gallery-input-${i}`)
-                        ],
-                        imgEl: document.getElementById(`audit-prev-${i}`),
-                        iconEl: document.getElementById(`audit-icon-${i}`),
-                        tagEl: document.getElementById(`audit-tag-${i}`),
-                        tagText: '<span>🖼️</span> 新選擇'
-                    })
-                );
-            } else {
-                const nameEl = document.getElementById('add-point-name');
-                const descEl = document.getElementById('add-point-desc');
-                const remarkEl = document.getElementById('add-point-remark');
-                if (nameEl) nameEl.value = draft.name || '';
-                if (descEl) descEl.value = draft.description || '';
-                if (remarkEl) remarkEl.value = draft.remark || '';
-
-                restoreFilesToInputs(
-                    (draft.photos || []).map((v, index) => ({ index, value: v })),
-                    (i) => ({
-                        inputs: [document.getElementById(`add-photo-input-${i}`)],
-                        imgEl: document.getElementById(`add-prev-${i}`),
-                        iconEl: document.getElementById(`add-icon-${i}`),
-                        tagEl: document.getElementById(`add-tag-text-${i}`),
-                        tagText: '已選取'
-                    })
-                );
-            }
-        }
-
-        function captureDraftFromPreConfirm(isAuditModal, titleStr, result) {
-            if (!result || typeof result !== 'object') return;
-            if (isAuditModal) {
-                pendingRetryDraft = {
-                    type: 'audit',
-                    isModifyMode: titleStr.includes('修改'),
-                    status: result.status,
-                    description: result.description,
-                    note: result.note,
-                    photos: Array.isArray(result.photos) ? [...result.photos] : []
-                };
-            } else {
-                pendingRetryDraft = {
-                    type: 'add',
-                    addArgs: result.isEditMode
-                        ? [{
-                            kmlId: result.kmlId,
-                            lat: result.lat,
-                            lng: result.lng,
-                            isEditMode: true,
-                            pointKey: result.oldPointKey || result.name,
-                            name: result.name,
-                            description: result.description,
-                            note: result.remark
-                        }, null, null]
-                        : [result.kmlId, result.lat, result.lng],
-                    name: result.name,
-                    description: result.description,
-                    remark: result.remark,
-                    photos: Array.isArray(result.photos) ? [...result.photos] : []
-                };
-            }
-        }
-
-        // -----------------------------------------------------
-        // 10-C. 上傳函式包裝（逾時中斷＋失敗前備份照片）
-        // -----------------------------------------------------
+        // 1. 攔截 uploadPhotosToStorage：加入逾時中斷 + 失敗前自動備份照片檔案
         const origUpload = window.uploadPhotosToStorage;
         if (typeof origUpload === 'function') {
             window.uploadPhotosToStorage = async function(photos, kmlId, pointKey, kmlLayerName) {
@@ -2780,11 +2802,10 @@
             };
         }
 
-        // -----------------------------------------------------
-        // 10-D. 彈窗與失敗退回流程攔截（Swal.fire）
-        // -----------------------------------------------------
+        // 2. 攔截 Swal.fire：在送出前擷取完整表單快照，若後續跳出錯誤則自動退回上一畫面並還原
         const origSwalFire = Swal.fire.bind(Swal);
         Swal.fire = async function(options, ...rest) {
+            // 情況 A：攔截到「錯誤」提示，且手邊有剛才失敗的草稿 -> 改顯示退回提示並重開表單
             if (
                 pendingRetryDraft &&
                 options &&
@@ -2801,7 +2822,6 @@
                     confirmButtonText: '返回清查畫面'
                 });
 
-                pendingRetryDraft = draft;
                 if (draft.type === 'audit' && typeof window.openAuditEditor === 'function') {
                     window.openAuditEditor(draft.isModifyMode);
                 } else if (draft.type === 'add' && typeof window.openAddPointModal === 'function') {
@@ -2810,6 +2830,7 @@
                 return { isConfirmed: false, isDismissed: true };
             }
 
+            // 情況 B：開啟「填寫/修改清查紀錄」或「新增點位」彈窗時，掛載送出快照與還原機制
             if (options && typeof options === 'object' && typeof options.preConfirm === 'function') {
                 const htmlStr = String(options.html || '');
                 const titleStr = String(options.title || '');
@@ -2818,46 +2839,106 @@
 
                 if (isAuditModal || isAddModal) {
                     const origDidOpen = options.didOpen;
-                    const origWillClose = options.willClose;
                     const origPreConfirm = options.preConfirm;
 
                     options.didOpen = function(modalEl) {
                         if (typeof origDidOpen === 'function') origDidOpen.apply(this, arguments);
+
                         if (pendingRetryDraft && pendingRetryDraft.type === (isAuditModal ? 'audit' : 'add')) {
                             const draft = pendingRetryDraft;
                             pendingRetryDraft = null;
-                            applyDraftToOpenedModal(isAuditModal, draft);
-                        }
-                    };
 
-                    options.willClose = function(modalEl) {
-                        clearRestoredBlobUrls();
-                        if (modalEl) {
-                            modalEl.querySelectorAll('img').forEach((img) => {
-                                delete img.__restoredFileObj;
-                            });
+                            if (isAuditModal) {
+                                const statusEl = document.getElementById('swal-status');
+                                const descEl = document.getElementById('swal-desc');
+                                const noteEl = document.getElementById('swal-note');
+                                if (statusEl && !statusEl.disabled && draft.status) statusEl.value = draft.status;
+                                if (descEl) descEl.value = draft.description || '';
+                                if (noteEl) noteEl.value = draft.note || '';
+
+                                restoreFilesToInputs(
+                                    (draft.photos || []).map((v, index) => ({ index, value: v })),
+                                    (i) => ({
+                                        inputs: [
+                                            document.getElementById(`audit-file-input-${i}`),
+                                            document.getElementById(`audit-gallery-input-${i}`)
+                                        ],
+                                        imgEl: document.getElementById(`audit-prev-${i}`),
+                                        iconEl: document.getElementById(`audit-icon-${i}`),
+                                        tagEl: document.getElementById(`audit-tag-${i}`),
+                                        tagText: '<span>🖼️</span> 新選擇'
+                                    })
+                                );
+                            } else {
+                                const nameEl = document.getElementById('add-point-name');
+                                const descEl = document.getElementById('add-point-desc');
+                                const remarkEl = document.getElementById('add-point-remark');
+                                if (nameEl) nameEl.value = draft.name || '';
+                                if (descEl) descEl.value = draft.description || '';
+                                if (remarkEl) remarkEl.value = draft.remark || '';
+
+                                restoreFilesToInputs(
+                                    (draft.photos || []).map((v, index) => ({ index, value: v })),
+                                    (i) => ({
+                                        inputs: [document.getElementById(`add-photo-input-${i}`)],
+                                        imgEl: document.getElementById(`add-prev-${i}`),
+                                        iconEl: document.getElementById(`add-icon-${i}`),
+                                        tagEl: document.getElementById(`add-tag-text-${i}`),
+                                        tagText: '已選取'
+                                    })
+                                );
+                            }
                         }
-                        if (typeof origWillClose === 'function') origWillClose.apply(this, arguments);
                     };
 
                     options.preConfirm = function() {
                         const result = origPreConfirm.apply(this, arguments);
-                        captureDraftFromPreConfirm(isAuditModal, titleStr, result);
+                        if (result && typeof result === 'object') {
+                            if (isAuditModal) {
+                                pendingRetryDraft = {
+                                    type: 'audit',
+                                    isModifyMode: titleStr.includes('修改'),
+                                    status: result.status,
+                                    description: result.description,
+                                    note: result.note,
+                                    photos: Array.isArray(result.photos) ? [...result.photos] : []
+                                };
+                            } else {
+                                pendingRetryDraft = {
+                                    type: 'add',
+                                    addArgs: result.isEditMode
+                                        ? [{
+                                            kmlId: result.kmlId,
+                                            lat: result.lat,
+                                            lng: result.lng,
+                                            isEditMode: true,
+                                            pointKey: result.oldPointKey || result.name,
+                                            name: result.name,
+                                            description: result.description,
+                                            note: result.remark
+                                        }, null, null]
+                                        : [result.kmlId, result.lat, result.lng],
+                                    name: result.name,
+                                    description: result.description,
+                                    remark: result.remark,
+                                    photos: Array.isArray(result.photos) ? [...result.photos] : []
+                                };
+                            }
+                        }
                         return result;
                     };
                 }
             }
 
+            // 情況 C：若跳出「更新成功」或「新增清查點位成功」，代表已順利完成，清除草稿暫存
             if (options && typeof options === 'object' && options.icon === 'success') {
-                releaseDraftMemory();
+                pendingRetryDraft = null;
             }
 
             return origSwalFire(options, ...rest);
         };
 
-        // -----------------------------------------------------
-        // 10-E. Firestore 寫入逾時保護
-        // -----------------------------------------------------
+        // 3. 為 Firestore .set() 加上寫入逾時保護，避免照片傳完後寫入資料庫卡死
         if (typeof firebase !== 'undefined' && firebase.firestore) {
             const origDoc = firebase.firestore.Firestore.prototype.doc;
             firebase.firestore.Firestore.prototype.doc = function(...args) {
@@ -2872,5 +2953,4 @@
                 return docRef;
             };
         }
-    })();
 })();
