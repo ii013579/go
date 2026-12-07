@@ -1,5 +1,5 @@
 ﻿/**
- * audit-module.js - 清查與修改覆蓋整合優化版 (v3.57 效能優化與 ZIP 整合 CSV 版)
+ * audit-module.js - 清查與修改覆蓋整合優化版 (v3.58 報表集中化與純 XLSX 版)
  */
 (function() {
     'use strict';
@@ -513,13 +513,20 @@
     });
 
     // ---------------------------------------------------------
-    // 3. Excel (.xlsx) 報告生成構建器 (強制 UTC+8 台灣時間)
+    // 3. 報表集中管理區段 (純 Excel .xlsx 建構、Storage 同步與本機下載)
     // ---------------------------------------------------------
+    const XLSX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    function sanitizeReportName(rawName, fallback = "default_layer") {
+        return String(rawName || fallback).replace(/[\\/:*?"<>|]/g, "_").trim() || fallback;
+    }
+
+    // 3-1. 報表資料列建構器 (強制 UTC+8 台灣時間)
     function buildReportRows(kmlId, kmlLayerName, maxPhotos) {
         const activeKmlId = kmlId || window.currentActiveKmlId || window.mapNamespace?.currentKmlLayerId;
         const records = window.auditLayersState?.[activeKmlId] || {};
         const features = window.mapNamespace?.allKmlFeatures || [];
-    
+
         const getCleanPhotoName = (url) => {
             if (!url) return "";
             try {
@@ -530,7 +537,7 @@
                 return String(url);
             }
         };
-    
+
         const formatTaipeiTime = (updatedAt) => {
             if (!updatedAt) return "";
             try {
@@ -543,16 +550,16 @@
                 return "";
             }
         };
-    
+
         const parsedMaxPhotos = parseInt(maxPhotos, 10);
         const photoCount = Number.isNaN(parsedMaxPhotos) || parsedMaxPhotos < 0 ? 2 : parsedMaxPhotos;
-    
+
         const headerArr = ["點名", "經度", "緯度", "設備狀態", "敘述"];
         for (let i = 1; i <= photoCount; i++) {
             headerArr.push(`照片${i}`);
         }
         headerArr.push("備註", "清查時間");
-    
+
         const featureMap = new Map();
         if (Array.isArray(features) && typeof getPointKey === "function") {
             features.forEach((f) => {
@@ -560,25 +567,25 @@
                 if (key) featureMap.set(String(key), f);
             });
         }
-    
+
         const allPointKeys = new Set([...featureMap.keys(), ...Object.keys(records)]);
         const rows = [headerArr];
-    
+
         allPointKeys.forEach((pointKey) => {
             if (!pointKey) return;
             const record = records[pointKey];
             const feature = featureMap.get(pointKey);
-    
+
             const lng = record?.lng ?? feature?.geometry?.coordinates?.[0] ?? "";
             const lat = record?.lat ?? feature?.geometry?.coordinates?.[1] ?? "";
             const pointDesc = record?.description ?? record?.desc ?? "";
             const formattedTime = formatTaipeiTime(record?.updatedAt);
-    
+
             if (record) {
                 const status = record.deviceStatus || record.status || "正常";
                 const remark = record.remark ?? record.note ?? "";
                 const rowArr = [String(pointKey), lng, lat, String(status), String(pointDesc)];
-    
+
                 for (let i = 0; i < photoCount; i++) {
                     rowArr.push(getCleanPhotoName(record.photos?.[i]));
                 }
@@ -593,18 +600,20 @@
                 rows.push(rowArr);
             }
         });
-    
+
         return rows;
     }
-    
+
+    // 3-2. Excel (.xlsx) ArrayBuffer 產生器
     function buildXlsxArrayBuffer(kmlId, kmlLayerName, maxPhotos) {
         if (typeof XLSX === "undefined") {
-            throw new Error("SheetJS (XLSX) 尚未載入");
+            throw new Error("SheetJS (XLSX) 套件尚未載入，無法產生清查總表！");
         }
-    
-        const rows = buildReportRows(kmlId, kmlLayerName, maxPhotos);
+
+        const resolvedMaxPhotos = maxPhotos ?? (getSafeAuditConfig(kmlId).targetPhotos || 2);
+        const rows = buildReportRows(kmlId, kmlLayerName, resolvedMaxPhotos);
         const worksheet = XLSX.utils.aoa_to_sheet(rows);
-    
+
         // 設定基本欄寬，避免 Excel 開啟時日期與經緯度被擠成 ###
         const colCount = rows[0]?.length || 0;
         worksheet["!cols"] = Array.from({ length: colCount }, (_, idx) => {
@@ -614,41 +623,36 @@
             if (idx === colCount - 1) return { wch: 20 }; // 清查時間
             return { wch: 15 };
         });
-    
+
         const workbook = XLSX.utils.book_new();
         const sheetName = (kmlLayerName || "清查總表").replace(/[\\/?*[\]:]/g, "_").slice(0, 31);
         XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
-    
+
         return XLSX.write(workbook, { bookType: "xlsx", type: "array" });
     }
-    
-    async function generateLayerXlsxReport(kmlId, kmlLayerName, maxPhotos) {
-        const xlsxBuffer = buildXlsxArrayBuffer(kmlId, kmlLayerName, maxPhotos);
-        const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-        const safeLayerName = (kmlLayerName || "default_layer").replace(/[\\/:*?"<>|]/g, "_");
-        const storageRoot = (typeof STORAGE_ROOT === "string" && STORAGE_ROOT.trim())
-            ? STORAGE_ROOT.trim().replace(/^\/+|\/+$/g, "")
-            : "audit_reports";
-    
-        try {
-            const blob = new Blob([xlsxBuffer], { type: mimeType });
-            if (!firebase?.storage) {
-                throw new Error("Firebase Storage SDK 未初始化");
-            }
-    
-            const storagePath = `${storageRoot}/${safeLayerName}/${safeLayerName}_清查總表.xlsx`;
-            return await firebase.storage().ref().child(storagePath).put(blob, {
-                contentType: mimeType
-            });
-        } catch {
-            window.downloadXlsxFallback?.(xlsxBuffer, `${safeLayerName}_總表.xlsx`);
-            return null;
-        }
+
+    // 3-3. 統一報表產出入口 (供 ZIP 打包與本機單獨下載共用)
+    function createLayerXlsxReportPayload(kmlId, kmlLayerName, maxPhotos) {
+        const safeLayerName = sanitizeReportName(kmlLayerName || getLayerFolderName(kmlId, kmlId), "default_layer");
+        const resolvedMaxPhotos = maxPhotos ?? (getSafeAuditConfig(kmlId).targetPhotos || 2);
+        const buffer = buildXlsxArrayBuffer(kmlId, safeLayerName, resolvedMaxPhotos);
+
+        return {
+            safeLayerName,
+            fileName: `${safeLayerName}_清查總表.xlsx`,
+            mimeType: XLSX_MIME_TYPE,
+            buffer,
+            blob: new Blob([buffer], { type: XLSX_MIME_TYPE })
+        };
     }
-    
-    window.downloadXlsxFallback = function (xlsxBuffer, filename) {
-        const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-        const blob = new Blob([xlsxBuffer], { type: mimeType });
+
+    // 3-4. 本機下載與 Firebase Storage 同步入口
+    window.downloadXlsxFallback = function(xlsxBuffer, filename) {
+        const blob = new Blob([xlsxBuffer], { type: XLSX_MIME_TYPE });
+        if (typeof saveAs === "function") {
+            saveAs(blob, filename || "清查總表.xlsx");
+            return;
+        }
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
@@ -658,6 +662,35 @@
         document.body.removeChild(link);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
+
+    function downloadAuditSheetOnly(kmlId, cleanLayerName) {
+        const payload = createLayerXlsxReportPayload(kmlId, cleanLayerName);
+        window.downloadXlsxFallback(payload.buffer, payload.fileName);
+    }
+
+    async function syncLayerXlsxReport(kmlId, kmlLayerName, maxPhotos) {
+        const payload = createLayerXlsxReportPayload(kmlId, kmlLayerName, maxPhotos);
+        const storageRoot = (typeof STORAGE_ROOT === "string" && STORAGE_ROOT.trim())
+            ? STORAGE_ROOT.trim().replace(/^\/+|\/+$/g, "")
+            : "audit_reports";
+
+        try {
+            if (!firebase?.storage) {
+                throw new Error("Firebase Storage SDK 未初始化");
+            }
+
+            const storagePath = `${storageRoot}/${payload.safeLayerName}/${payload.fileName}`;
+            return await firebase.storage().ref().child(storagePath).put(payload.blob, {
+                contentType: payload.mimeType
+            });
+        } catch {
+            window.downloadXlsxFallback(payload.buffer, `${payload.safeLayerName}_總表.xlsx`);
+            return null;
+        }
+    }
+
+    // 向下相容別名（統一導向 syncLayerXlsxReport）
+    const generateLayerXlsxReport = syncLayerXlsxReport;
     
     // ---------------------------------------------------------
     // 4-1. 清查管理對話框與開關
@@ -1286,7 +1319,7 @@
             }
 
             await firebase.firestore().collection(APP_PATH).doc(kmlId).collection('auditRecords').doc(trimmedPointKey).set(structuredData, { merge: true });
-            await generateLayerCsvReport(kmlId, kmlLayerName || kmlId || 'default_layer', getSafeAuditConfig(kmlId).targetPhotos || 2);
+            await syncLayerXlsxReport(kmlId, kmlLayerName || kmlId || 'default_layer', getSafeAuditConfig(kmlId).targetPhotos || 2);
 
             await Swal.fire({ icon: 'success', title: isEditMode ? '修改點位成功' : '新增清查點位成功', timer: 800, showConfirmButton: false });
             forceMapRefresh();
@@ -1598,7 +1631,7 @@
             if (ns?.allKmlFeatures) ns.allKmlFeatures = ns.allKmlFeatures.filter(f => getPointKey(f.properties) !== pointKey);
 
             window.currentSelectedPoint = null;
-            await generateLayerCsvReport(kmlId, targetLayerName, 2);
+            await syncLayerXlsxReport(kmlId, targetLayerName, getSafeAuditConfig(kmlId).targetPhotos || 2);
 
             Swal.fire({ icon: 'success', title: '已順利刪除點位', timer: 1200, showConfirmButton: false });
             forceMapRefresh();
@@ -1777,7 +1810,7 @@
                 }
 
                 await firebase.firestore().collection(APP_PATH).doc(kmlId).collection('auditRecords').doc(pointKey).set(structuredData, { merge: true });
-                await generateLayerCsvReport(kmlId, kmlLayerName, maxPhotos);
+                await syncLayerXlsxReport(kmlId, kmlLayerName, maxPhotos);
 
                 // 1. 確實全部完成後才顯示「更新成功」
                 await Swal.fire({ icon: 'success', title: '更新成功', timer: 800, showConfirmButton: false });
@@ -2063,29 +2096,6 @@
 
             img.src = url;
         });
-    }
-
-    // ---------------------------------------------------------
-    // 7-2-1. 只下載清查總表 (.xlsx / .csv 備援)
-    // ---------------------------------------------------------
-    function downloadAuditSheetOnly(kmlId, cleanLayerName) {
-        const targetPhotosCount = getSafeAuditConfig(kmlId).targetPhotos || 2;
-        const safeName = (cleanLayerName || 'default_layer').replace(/[\\/:*?"<>|]/g, '_');
-
-        if (typeof buildXlsxArrayBuffer === 'function' && typeof XLSX !== 'undefined') {
-            const xlsxBuffer = buildXlsxArrayBuffer(kmlId, safeName, targetPhotosCount);
-            const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-            saveAs(new Blob([xlsxBuffer], { type: mimeType }), `${safeName}_清查總表.xlsx`);
-            return;
-        }
-
-        if (typeof buildCsvContent === 'function') {
-            const csvData = buildCsvContent(kmlId, safeName, targetPhotosCount);
-            saveAs(new Blob([csvData], { type: 'text/csv;charset=utf-8;' }), `${safeName}_清查總表.csv`);
-            return;
-        }
-
-        throw new Error('找不到清查總表產生函式（buildXlsxArrayBuffer 或 buildCsvContent）');
     }
 
     // ---------------------------------------------------------
@@ -2501,20 +2511,8 @@
             const zip = new JSZip();
             const rootFolder = zip.folder(cleanLayerName);
 
-            const targetPhotosCount = getSafeAuditConfig(kmlId).targetPhotos || 2;
-            let reportFileName = `${cleanLayerName}_清查總表.xlsx`;
-            let reportData;
-
-            if (typeof buildXlsxArrayBuffer === 'function' && typeof XLSX !== 'undefined') {
-                reportData = buildXlsxArrayBuffer(kmlId, cleanLayerName, targetPhotosCount);
-            } else if (typeof buildCsvContent === 'function') {
-                reportFileName = `${cleanLayerName}_清查總表.csv`;
-                reportData = buildCsvContent(kmlId, cleanLayerName, targetPhotosCount);
-            }
-
-            if (reportData) {
-                rootFolder.file(reportFileName, reportData);
-            }
+            const xlsxReport = createLayerXlsxReportPayload(kmlId, cleanLayerName);
+            rootFolder.file(xlsxReport.fileName, xlsxReport.buffer);
 
             const needWatermark = !!(packOptions.enabled && (packOptions.showPoint || packOptions.showTime));
             const records = needWatermark ? (window.auditLayersState?.[kmlId] || {}) : {};
@@ -2953,5 +2951,4 @@
                 return docRef;
             };
         }
-    })();
 })();
