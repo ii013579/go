@@ -680,9 +680,18 @@
 
         // 與照片完全相同的 Storage 目錄：`${STORAGE_ROOT}/${cleanLayerName}/${cleanLayerName}_清查總表.xlsx`
         const storagePath = `${storageRoot}/${payload.safeLayerName}/${payload.fileName}`;
-        return await firebase.storage().ref().child(storagePath).put(payload.blob, {
-            contentType: payload.mimeType
-        });
+        try {
+            return await firebase.storage().ref().child(storagePath).put(payload.blob, {
+                contentType: payload.mimeType
+            });
+        } catch (err) {
+            const isPermDenied = err?.code === "storage/unauthorized" || /Permission denied/i.test(err?.message || "");
+            if (isPermDenied) {
+                console.warn(`[Storage 權限不足，略過自動上傳報表] ${storagePath}`, err);
+                return null;
+            }
+            throw err;
+        }
     }
 
     // 向下相容別名（統一導向 syncLayerXlsxReport）
@@ -2947,5 +2956,5 @@
                 return docRef;
             };
         }
-   })();
+})();
 })();
