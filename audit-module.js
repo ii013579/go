@@ -1,5 +1,5 @@
 ﻿/**
- * audit-module.js - 清查與修改覆蓋整合優化版 (v3.58 報表集中化與純 XLSX 版)
+ * audit-module.js - 清查與修改覆蓋整合優化版 (v3.59 報表集中化與 Storage 同步版)
  */
 (function() {
     'use strict';
@@ -669,24 +669,20 @@
     }
 
     async function syncLayerXlsxReport(kmlId, kmlLayerName, maxPhotos) {
-        const payload = createLayerXlsxReportPayload(kmlId, kmlLayerName, maxPhotos);
-        const storageRoot = (typeof STORAGE_ROOT === "string" && STORAGE_ROOT.trim())
-            ? STORAGE_ROOT.trim().replace(/^\/+|\/+$/g, "")
-            : "audit_reports";
+        const resolvedLayerName = kmlLayerName || getLayerFolderName(kmlId, kmlId);
+        const payload = createLayerXlsxReportPayload(kmlId, resolvedLayerName, maxPhotos);
+        const storageRoot = String(STORAGE_ROOT || "kmldata-d22fb/storage").replace(/^\/+|\/+$/g, "");
 
-        try {
-            if (!firebase?.storage) {
-                throw new Error("Firebase Storage SDK 未初始化");
-            }
-
-            const storagePath = `${storageRoot}/${payload.safeLayerName}/${payload.fileName}`;
-            return await firebase.storage().ref().child(storagePath).put(payload.blob, {
-                contentType: payload.mimeType
-            });
-        } catch {
-            window.downloadXlsxFallback(payload.buffer, `${payload.safeLayerName}_總表.xlsx`);
+        if (!firebase?.storage) {
+            console.warn("Firebase Storage SDK 未初始化，略過同步清查總表");
             return null;
         }
+
+        // 與照片完全相同的 Storage 目錄：`${STORAGE_ROOT}/${cleanLayerName}/${cleanLayerName}_清查總表.xlsx`
+        const storagePath = `${storageRoot}/${payload.safeLayerName}/${payload.fileName}`;
+        return await firebase.storage().ref().child(storagePath).put(payload.blob, {
+            contentType: payload.mimeType
+        });
     }
 
     // 向下相容別名（統一導向 syncLayerXlsxReport）
@@ -2951,5 +2947,4 @@
                 return docRef;
             };
         }
-  })();
 })();
