@@ -426,10 +426,29 @@
         }
     }
 
+    function bindPointClickSelection(layer) {
+        if (!layer || typeof layer.on !== 'function' || layer.__auditClickBound) return;
+        layer.__auditClickBound = true;
+        layer.on('click', () => {
+            window.currentSelectedPoint = layer;
+            setTimeout(() => {
+                syncAuditButtonVisibility();
+                updateBottomBtnState();
+            }, 0);
+        });
+    }
+
     function ensureMapPointsInteractive(map, kmlId) {
         if (!map || typeof map.eachLayer !== 'function') return;
         const activeAudit = typeof isAuditActiveForLayer === 'function' ? isAuditActiveForLayer(kmlId) : false;
         const isAuditedVisible = window.showAuditedPoints !== false;
+
+        ['overlayPane', 'markerPane'].forEach((paneName) => {
+            const pane = typeof map.getPane === 'function' ? map.getPane(paneName) : null;
+            if (pane && pane.style.pointerEvents === 'none') {
+                pane.style.pointerEvents = 'auto';
+            }
+        });
 
         map.eachLayer(layer => {
             if (!layer || layer === map) return;
@@ -443,6 +462,7 @@
 
             const shouldBeInteractive = !activeAudit || !props?.isAudited || isAuditedVisible;
             layer.options.interactive = shouldBeInteractive;
+            bindPointClickSelection(layer);
 
             if (typeof layer.getElement === 'function') {
                 const el = layer.getElement();
@@ -459,7 +479,7 @@
         });
     }
 
-    function forceMapRefresh() {
+    function forceMapRefresh(rebuildGeoJson = false) {
         const ns = window.mapNamespace;
         const map = ns?.map;
         const kmlId = ns?.currentKmlLayerId || window.currentActiveKmlId;
@@ -468,7 +488,7 @@
         initMapResizeObserver();
         try { map.invalidateSize({ pan: false }); } catch {}
 
-        if (kmlId && typeof window.addGeoJsonLayers === 'function' && Array.isArray(ns.allKmlFeatures) && ns.allKmlFeatures.length > 0) {
+        if (rebuildGeoJson && kmlId && typeof window.addGeoJsonLayers === 'function' && Array.isArray(ns.allKmlFeatures) && ns.allKmlFeatures.length > 0) {
             window.addGeoJsonLayers(ns.allKmlFeatures);
         }
 
