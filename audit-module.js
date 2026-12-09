@@ -426,80 +426,25 @@
         }
     }
 
-    function bindPointClickSelection(layer) {
-        if (!layer || typeof layer.on !== 'function' || layer.__auditClickBound) return;
-        layer.__auditClickBound = true;
-        layer.on('click', () => {
-            window.currentSelectedPoint = layer;
-            setTimeout(() => {
-                syncAuditButtonVisibility();
-                updateBottomBtnState();
-            }, 0);
-        });
-    }
-
-    function ensureMapPointsInteractive(map, kmlId) {
-        if (!map || typeof map.eachLayer !== 'function') return;
-        const activeAudit = typeof isAuditActiveForLayer === 'function' ? isAuditActiveForLayer(kmlId) : false;
-        const isAuditedVisible = window.showAuditedPoints !== false;
-
-        ['overlayPane', 'markerPane'].forEach((paneName) => {
-            const pane = typeof map.getPane === 'function' ? map.getPane(paneName) : null;
-            if (pane && pane.style.pointerEvents === 'none') {
-                pane.style.pointerEvents = 'auto';
-            }
-        });
-
-        map.eachLayer(layer => {
-            if (!layer || layer === map) return;
-            const props = layer.feature?.properties || layer.options?.properties;
-            const isPointLike = Boolean(
-                props ||
-                (typeof layer.getLatLng === 'function' && typeof layer.setStyle !== 'function') ||
-                (typeof layer.getRadius === 'function')
-            );
-            if (!isPointLike) return;
-
-            const shouldBeInteractive = !activeAudit || !props?.isAudited || isAuditedVisible;
-            layer.options.interactive = shouldBeInteractive;
-            bindPointClickSelection(layer);
-
-            if (typeof layer.getElement === 'function') {
-                const el = layer.getElement();
-                if (el) {
-                    if (props?.isAudited && activeAudit) {
-                        el.style.display = isAuditedVisible ? '' : 'none';
-                    }
-                    el.style.pointerEvents = shouldBeInteractive ? 'auto' : 'none';
-                }
-            }
-            if (layer._path) {
-                layer._path.style.pointerEvents = shouldBeInteractive ? 'auto' : 'none';
-            }
-        });
-    }
-
-    function forceMapRefresh(rebuildGeoJson = false) {
+    function forceMapRefresh() {
         const ns = window.mapNamespace;
         const map = ns?.map;
         const kmlId = ns?.currentKmlLayerId || window.currentActiveKmlId;
-        if (!map) return;
+        if (!map || !kmlId) return;
 
         initMapResizeObserver();
         try { map.invalidateSize({ pan: false }); } catch {}
 
-        if (rebuildGeoJson && kmlId && typeof window.addGeoJsonLayers === 'function' && Array.isArray(ns.allKmlFeatures) && ns.allKmlFeatures.length > 0) {
+        if (typeof window.addGeoJsonLayers === 'function' && ns.allKmlFeatures) {
             window.addGeoJsonLayers(ns.allKmlFeatures);
         }
 
-        ensureMapPointsInteractive(map, kmlId);
         syncSelectedPointLayer(map);
         syncAuditButtonVisibility();
         updateBottomBtnState();
 
         setTimeout(() => {
             try { map.invalidateSize({ pan: false }); } catch {}
-            ensureMapPointsInteractive(map, kmlId);
         }, 150);
     }
     window.forceMapRefresh = forceMapRefresh;
@@ -2796,18 +2741,7 @@
             clearInterval(checkMapInterval);
             const map = window.mapNamespace.map;
 
-            map.on('moveend zoomend resize locationfound', () => {
-                setTimeout(() => {
-                    try { map.invalidateSize({ animate: false }); } catch {}
-                    const activeId = window.mapNamespace?.currentKmlLayerId || window.currentActiveKmlId;
-                    ensureMapPointsInteractive(map, activeId);
-                    updateBottomBtnState();
-                }, 100);
-            });
-
-            // 剛開啟網頁時，若自動定位或 KML 圖層延後掛載，主動補齊互動狀態
-            setTimeout(() => window.forceMapRefresh?.(), 400);
-            setTimeout(() => window.forceMapRefresh?.(), 1200);
+            map.on('moveend zoomend resize', () => setTimeout(() => map.invalidateSize({ animate: false }), 100));
 
             const AuditMenu = L.Control.extend({
                 onAdd: function() {
