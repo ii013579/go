@@ -1,4 +1,4 @@
-// map-logic.js v3.64
+// map-logic.js v3.63
 
 (function () {
     'use strict';
@@ -130,17 +130,17 @@
         // 縮放控制（右上）
         L.control.zoom({ position: 'topright' }).addTo(ns.map);
 
-        // 自定義定位控制（開啟網頁自動定位 / 常開定位 / 畫面切換暫停與恢復）
+        // 自定義定位控制（開啟網頁自動定位 / 常開定位 / 畫面切換暫停與恢復 / 手動點擊置中縮放）
         const LocateMeControl = L.Control.extend({
             _userLocationMarker: null,
             _userLocationCircle: null,
             _watchId: null,
-            _firstViewCentered: false,
             _button: null,
             _currentLatLng: null,     // 目前畫面上的平滑座標（用於動畫補間）
             _animFrameId: null,       // 動畫 ID，避免重複排程衝突
             _trackingEnabled: false,  // 是否處於常開定位模式
             _isLocating: false,       // 是否正在等待定位結果（控制紅底）
+            _zoomOnNextFix: false,    // 僅在手動點擊定位按鈕時為 true，拿到座標後 zoom 到藍點中心
             _visibilityHandler: null, // 畫面可見性事件參考
 
             onAdd: function () {
@@ -159,8 +159,8 @@
                 this._visibilityHandler = this._handleVisibilityChange.bind(this);
                 document.addEventListener('visibilitychange', this._visibilityHandler);
 
-                // 開啟網頁加入控制項後立即啟動定位與顯示藍點
-                this._activateTracking(true);
+                // 開啟網頁自動定位：只顯示藍點，不自動 zoom 到藍點
+                this._activateTracking(false);
 
                 return container;
             },
@@ -171,35 +171,37 @@
                     this._visibilityHandler = null;
                 }
                 this._trackingEnabled = false;
+                this._zoomOnNextFix = false;
                 this._setLocatingState(false);
                 this._resetWatchAndAnimation(true);
             },
 
             // 啟動或重新觸發常開定位：先清掉舊藍點，避免重複疊加
-            _activateTracking: function (shouldCenterFirstView = true) {
+            _activateTracking: function (zoomToBlueDot = false) {
                 this._clearLocationMarkers();
                 this._trackingEnabled = true;
-                this._firstViewCentered = !shouldCenterFirstView;
+                this._zoomOnNextFix = Boolean(zoomToBlueDot);
                 this._setLocatingState(true);
                 this._startWatchLoop();
             },
 
-            // 點擊按鈕：重新定位目前位置並進入「定位中（紅底）」
+            // 手動點擊按鈕：重新定位並 zoom 到藍點中心
             _handleLocateClick: function (e) {
                 L.DomEvent.stopPropagation(e);
                 L.DomEvent.preventDefault(e);
                 this._activateTracking(true);
             },
 
-            // 畫面離開時暫停定位；回到畫面時立即重新定位
+            // 畫面離開時暫停定位；回到畫面時立即恢復自動定位（不自動 zoom）
             _handleVisibilityChange: function () {
                 if (!this._trackingEnabled) return;
 
                 if (document.hidden) {
+                    this._zoomOnNextFix = false;
                     this._setLocatingState(false);
                     this._resetWatchAndAnimation(true);
                 } else {
-                    this._activateTracking(true);
+                    this._activateTracking(false);
                 }
             },
 
@@ -245,10 +247,10 @@
                 // 定位完成：移除紅底
                 this._setLocatingState(false);
 
-                // 第一次定位時移動地圖視角
-                if (!this._firstViewCentered) {
+                // 僅在手動點擊定位按鈕時 zoom 到藍點中心
+                if (this._zoomOnNextFix) {
                     ns.map.setView(latlng, 16);
-                    this._firstViewCentered = true;
+                    this._zoomOnNextFix = false;
                 }
 
                 this._updateLocation(latlng, accuracy);
@@ -490,38 +492,6 @@
 
         const canvasRenderer = L.canvas({ padding: 0.1 });
 
-        // 單點追蹤狀態（記錄目前高亮的點位與標籤）
-        let selectedDot = null;
-        let activeLabelSpan = null;
-
-        const resetDotStyle = (dot) => {
-            if (!dot || !dot.feature) return;
-            dot.setStyle({
-                ...defaultStyle,
-                radius: dot.feature.properties?.radius || defaultStyle.radius,
-                fillColor: dot.feature.properties?.fillColor || defaultStyle.fillColor,
-                fillOpacity: dot.feature.properties?.fillOpacity ?? defaultStyle.fillOpacity,
-                color: dot.feature.properties?.color || defaultStyle.color,
-                weight: defaultStyle.weight
-            });
-        };
-
-        const clearDotSelection = () => {
-            window.currentSelectedPoint = null;
-            if (selectedDot) {
-                resetDotStyle(selectedDot);
-                selectedDot = null;
-            }
-            if (activeLabelSpan) {
-                activeLabelSpan.classList.remove('label-active');
-                activeLabelSpan = null;
-            }
-            document.querySelectorAll('.marker-label span.label-active').forEach(s => {
-                s.classList.remove('label-active');
-            });
-            ns.navButtons.clearLayers();
-        };
-
         // 3. 逐一繪製 Feature
         geojsonFeatures.forEach(feature => {
             const type = feature?.geometry?.type;
@@ -550,29 +520,30 @@
 
                 dot.feature = feature;
 
-                // 點擊事件：選取高亮與發送選取點位（單點追蹤，不遍歷全部點位）
+                // 點擊事件：選取高亮與發送選取點位
                 dot.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
 
                     window.currentSelectedPoint = feature;
 
-                    if (selectedDot && selectedDot !== dot) {
-                        resetDotStyle(selectedDot);
-                    }
-                    selectedDot = dot;
+                    // 重置所有點位為原始 feature 樣式
+                    ns.markers.eachLayer(layer => {
+                        if (layer instanceof L.CircleMarker && layer.feature) {
+                            layer.setStyle({
+                                ...defaultStyle,
+                                fillColor: layer.feature.properties?.fillColor || defaultStyle.fillColor,
+                                color: layer.feature.properties?.color || defaultStyle.color,
+                                weight: defaultStyle.weight
+                            });
+                        }
+                    });
 
                     // 高亮當前點 (套用黃色邊框)
                     dot.setStyle({ weight: 4, color: '#ffff00' });
 
-                    if (activeLabelSpan) {
-                        activeLabelSpan.classList.remove('label-active');
-                        activeLabelSpan = null;
-                    }
+                    document.querySelectorAll('.marker-label span').forEach(s => s.classList.remove('label-active'));
                     const targetSpan = document.getElementById(labelId);
-                    if (targetSpan) {
-                        targetSpan.classList.add('label-active');
-                        activeLabelSpan = targetSpan;
-                    }
+                    if (targetSpan) targetSpan.classList.add('label-active');
 
                     if (typeof window.createNavButton === 'function') {
                         window.createNavButton(latlng, name);
@@ -615,12 +586,22 @@
             }
         });
 
-        // 4. 點擊地圖空白處：解除點位選取高亮（避免重複綁定 map 事件）
-        if (ns._clearSelectionHandler) {
-            ns.map.off('click', ns._clearSelectionHandler);
-        }
-        ns._clearSelectionHandler = clearDotSelection;
-        ns.map.on('click', ns._clearSelectionHandler);
+        // 4. 點擊地圖空白處：解除點位選取高亮
+        ns.map.off('click').on('click', () => {
+            window.currentSelectedPoint = null;
+            ns.markers.eachLayer(layer => {
+                if (layer instanceof L.CircleMarker && layer.feature) {
+                    layer.setStyle({
+                        ...defaultStyle,
+                        fillColor: layer.feature.properties?.fillColor || defaultStyle.fillColor,
+                        color: layer.feature.properties?.color || defaultStyle.color,
+                        weight: defaultStyle.weight
+                    });
+                }
+            });
+            document.querySelectorAll('.marker-label span').forEach(s => s.classList.remove('label-active'));
+            ns.navButtons.clearLayers();
+        });
 
         // 保存傳入的圖層資料
         ns.allKmlFeatures = geojsonFeatures;
