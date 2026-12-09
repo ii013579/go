@@ -1,4 +1,4 @@
-﻿/**
+/**
  * audit-module.js - 清查與修改覆蓋整合優化版 (v3.59 報表集中化與 Storage 同步版)
  */
 (function() {
@@ -365,6 +365,9 @@
                                 color: isAuditedVisible ? "#ffffff" : "transparent"
                             });
                         }
+                        if (typeof layer.redraw === 'function') {
+                            layer.redraw();
+                        }
                     } else {
                         layer.options.interactive = true;
                         if (typeof layer.setStyle === 'function') {
@@ -376,6 +379,9 @@
                                 weight: 2,
                                 color: "#ffffff"
                             });
+                        }
+                        if (typeof layer.redraw === 'function') {
+                            layer.redraw();
                         }
                     }
                 });

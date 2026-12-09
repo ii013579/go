@@ -254,6 +254,7 @@
                 }
 
                 this._updateLocation(latlng, accuracy);
+                try { ns.map.invalidateSize({ pan: false }); } catch {}
             },
 
             // 定位不到時：不顯示藍點，不用訊息
@@ -860,12 +861,18 @@
         // 繪製地圖
         window.addGeoJsonLayers(loadedFeatures);
 
-        // 自動縮放至圖層範圍
+        // 自動縮放至圖層範圍並校正 Canvas 容器尺寸
         const allLayers = L.featureGroup([ns.geoJsonLayers, ns.markers]);
         const bounds = allLayers.getBounds();
         if (bounds && bounds.isValid()) {
             ns.map.fitBounds(bounds, { padding: L.point(50, 50) });
         }
+        try {
+            ns.map.invalidateSize({ pan: false });
+            setTimeout(() => {
+                try { ns.map.invalidateSize({ pan: false }); } catch {}
+            }, 120);
+        } catch {}
     }
 
     // 如果需要外部存取命名空間，也可透過 window.mapLogic 取得（非必要）
