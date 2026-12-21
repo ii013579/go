@@ -1,4 +1,4 @@
-// map-logic.js v3.65 (分區整理版：自動定位不 zoom in，手動點擊定位才 zoom in)
+// map-logic.js v3.66 (分區整理版：自動定位不 zoom in，手動點擊定位才 zoom in；定位藍點與誤差圓 interactive: false)
 
 (function () {
     'use strict';
@@ -334,14 +334,16 @@
                         className: 'user-location-dot',
                         iconSize: [16, 16],
                         iconAnchor: [8, 8]
-                    })
+                    }),
+                    interactive: false
                 }).addTo(ns.map);
 
                 this._userLocationCircle = L.circle(latlng, radius, {
                     color: '#1a73e8',
                     fillColor: '#1a73e8',
                     fillOpacity: 0.15,
-                    weight: 2
+                    weight: 2,
+                    interactive: false
                 }).addTo(ns.map);
                 return;
             }
