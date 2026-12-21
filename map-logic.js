@@ -1,9 +1,11 @@
-// map-logic.js v3.63
+// map-logic.js v3.65 (分區整理版：自動定位不 zoom in，手動點擊定位才 zoom in)
 
 (function () {
     'use strict';
 
-    // 全域命名空間，以降低直接污染 window
+    // =========================================================================
+    // 1. 全域命名空間與狀態管理
+    // =========================================================================
     const ns = {
         map: null,
         markers: L.featureGroup(),
@@ -15,14 +17,16 @@
     };
     window.mapNamespace = ns;
 
-    // ---------- DOMContentLoaded: 初始化地圖與控制項 ----------
+    // =========================================================================
+    // 2. 地圖初始化、底圖與控制項掛載 (DOMContentLoaded)
+    // =========================================================================
     document.addEventListener('DOMContentLoaded', () => {
         if (typeof L === 'undefined') {
             console.error('Leaflet 未載入，無法初始化地圖。');
             return;
         }
 
-        // 1. 初始化地圖
+        // --- 2.1 初始化地圖 ---
         ns.map = L.map('map', {
             preferCanvas: true,
             attributionControl: true,
@@ -31,7 +35,7 @@
             minZoom: 5
         }).setView([23.6, 120.9], 8);
 
-        // 2. 建立 Leaflet 缺失的 bottomcenter 容器 (封裝成一個動作)
+        // --- 2.2 建立 Leaflet 缺失的 bottomcenter 容器 ---
         if (ns.map._controlContainer && !ns.map._controlCorners['bottomcenter']) {
             ns.map._controlCorners['bottomcenter'] = L.DomUtil.create(
                 'div',
@@ -40,18 +44,18 @@
             );
         }
 
-        // 3. 設定全域變數提供給 audit-module.js 使用
+        // --- 2.3 設定全域變數提供給 audit-module.js 使用 ---
         window.map = ns.map;
         window.geoJsonLayers = ns.geoJsonLayers;
         window.markers = ns.markers;
         window.mapNamespace = ns;
 
-        // 4. 啟動清查系統底部控制選單 (僅需呼叫一次)
+        // --- 2.4 啟動清查系統底部控制選單 ---
         if (window.initBottomAuditControl) {
             window.initBottomAuditControl(ns.map);
         }
 
-        // 基本圖層定義（使用常數）
+        // --- 2.5 基本底圖定義與還原 ---
         const baseLayers = {
             'Google 街道圖': L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
                 attribution: 'Google Maps',
@@ -75,7 +79,6 @@
             })
         };
 
-        // 嘗試還原上次使用的圖層（若不合法則回到預設）
         try {
             const lastLayerName = localStorage.getItem('lastBaseLayer');
             if (lastLayerName && baseLayers[lastLayerName]) {
@@ -93,351 +96,28 @@
             baseLayers['Google 街道圖'].addTo(ns.map);
         }
 
-        // 將 feature groups 加到地圖（確保順序）
+        // --- 2.6 將圖層群組加入地圖並設定 z-index ---
         ns.geoJsonLayers.addTo(ns.map);
         ns.markers.addTo(ns.map);
         ns.navButtons.addTo(ns.map);
 
-        // --- 【新增】自動清理 24 小時前的過期快取 ---
-        const cleanupOldCache = () => {
-            const now = Date.now();
-            const EXPIRE_LIMIT = 24 * 60 * 60 * 1000; // 24小時毫秒數
-            let count = 0;
-            Object.keys(localStorage).forEach(key => {
-                if (key.startsWith('kml_time_')) {
-                    const timestamp = parseInt(localStorage.getItem(key), 10);
-                    if (isNaN(timestamp) || (now - timestamp > EXPIRE_LIMIT)) {
-                        const kmlId = key.replace('kml_time_', '');
-                        localStorage.removeItem(`kml_data_${kmlId}`);
-                        localStorage.removeItem(`kml_time_${kmlId}`);
-                        count++;
-                    }
-                }
-            });
-            if (count > 0) console.log(`[系統] 已自動清理 ${count} 個過期的圖層快取。`);
-        };
-        cleanupOldCache();
-
-        // 設定圖層/標記的 z-index（確保標記在上層）
         try {
             ns.map.getPane('markerPane').style.zIndex = 600;
             ns.map.getPane('overlayPane').style.zIndex = 500;
         } catch (e) {
-            // 某些情況下 pane 可能不存在
             console.debug('設定 pane zIndex 時發生錯誤：', e);
         }
 
-        // 縮放控制（右上）
+        // --- 2.7 自動清理 24 小時前的過期快取 ---
+        cleanupOldCache();
+
+        // --- 2.8 縮放控制項（右上） ---
         L.control.zoom({ position: 'topright' }).addTo(ns.map);
 
-        // 自定義定位控制（開啟網頁自動定位 / 常開定位 / 畫面切換暫停與恢復 / 手動點擊置中縮放）
-        const LocateMeControl = L.Control.extend({
-            _userLocationMarker: null,
-            _userLocationCircle: null,
-            _watchId: null,
-            _button: null,
-            _currentLatLng: null,     // 目前畫面上的平滑座標（用於動畫補間）
-            _animFrameId: null,       // 動畫 ID，避免重複排程衝突
-            _trackingEnabled: false,  // 是否處於常開定位模式
-            _isLocating: false,       // 是否正在等待定位結果（控制紅底）
-            _zoomOnNextFix: false,    // 僅在手動點擊定位按鈕時為 true，拿到座標後 zoom 到藍點中心
-            _visibilityHandler: null, // 畫面可見性事件參考
-
-            onAdd: function () {
-                const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-locate-me');
-                const button = L.DomUtil.create('a', '', container);
-                button.href = '#';
-                button.title = '定位目前位置';
-                button.setAttribute('role', 'button');
-                button.setAttribute('aria-label', '定位目前位置');
-                button.innerHTML = `<span class="material-symbols-outlined" style="font-size: 24px; line-height: 30px;">my_location</span>`;
-
-                this._button = button;
-
-                L.DomEvent.on(button, 'click', this._handleLocateClick, this);
-
-                this._visibilityHandler = this._handleVisibilityChange.bind(this);
-                document.addEventListener('visibilitychange', this._visibilityHandler);
-
-                // 開啟網頁自動定位：只顯示藍點，不自動 zoom 到藍點
-                this._activateTracking(false);
-
-                return container;
-            },
-
-            onRemove: function () {
-                if (this._visibilityHandler) {
-                    document.removeEventListener('visibilitychange', this._visibilityHandler);
-                    this._visibilityHandler = null;
-                }
-                this._trackingEnabled = false;
-                this._zoomOnNextFix = false;
-                this._setLocatingState(false);
-                this._resetWatchAndAnimation(true);
-            },
-
-            // 啟動或重新觸發常開定位：先清掉舊藍點，避免重複疊加
-            _activateTracking: function (zoomToBlueDot = false) {
-                this._clearLocationMarkers();
-                this._trackingEnabled = true;
-                this._zoomOnNextFix = Boolean(zoomToBlueDot);
-                this._setLocatingState(true);
-                this._startWatchLoop();
-            },
-
-            // 手動點擊按鈕：重新定位並 zoom 到藍點中心
-            _handleLocateClick: function (e) {
-                L.DomEvent.stopPropagation(e);
-                L.DomEvent.preventDefault(e);
-                this._activateTracking(true);
-            },
-
-            // 畫面離開時暫停定位；回到畫面時立即恢復自動定位（不自動 zoom）
-            _handleVisibilityChange: function () {
-                if (!this._trackingEnabled) return;
-
-                if (document.hidden) {
-                    this._zoomOnNextFix = false;
-                    this._setLocatingState(false);
-                    this._resetWatchAndAnimation(true);
-                } else {
-                    this._activateTracking(false);
-                }
-            },
-
-            // 啟動定位監聽
-            _startWatchLoop: function () {
-                if (!navigator.geolocation) {
-                    this._handleLocationFailure();
-                    return;
-                }
-
-                // 重啟前先清理舊的監聽與動畫
-                this._resetWatchAndAnimation(false);
-
-                this._watchId = navigator.geolocation.watchPosition(
-                    (pos) => this._handleLocationSuccess(pos),
-                    () => this._handleLocationFailure(),
-                    {
-                        // 測量需要用到高精度座標，先維持不動，之後再調整
-                        enableHighAccuracy: true,
-                        maximumAge: 0,
-                        timeout: 10000
-                    }
-                );
-            },
-
-            // 定位成功處理
-            _handleLocationSuccess: function (pos) {
-                const lat = pos?.coords?.latitude;
-                const lng = pos?.coords?.longitude;
-                const isValidCoord = typeof lat === 'number' && typeof lng === 'number'
-                    && Number.isFinite(lat) && Number.isFinite(lng);
-
-                if (!isValidCoord) {
-                    this._handleLocationFailure();
-                    return;
-                }
-
-                const latlng = [lat, lng];
-                const accuracy = typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
-                    ? pos.coords.accuracy
-                    : 0;
-
-                // 定位完成：移除紅底
-                this._setLocatingState(false);
-
-                // 僅在手動點擊定位按鈕時 zoom 到藍點中心
-                if (this._zoomOnNextFix) {
-                    ns.map.setView(latlng, 16);
-                    this._zoomOnNextFix = false;
-                }
-
-                this._updateLocation(latlng, accuracy);
-                try { ns.map.invalidateSize({ pan: false }); } catch {}
-            },
-
-            // 定位不到時：不顯示藍點，不用訊息
-            _handleLocationFailure: function () {
-                this._setLocatingState(false);
-                this._clearLocationMarkers();
-            },
-
-            // 清除 watch 與動畫（可選擇是否一併移除藍點）
-            _resetWatchAndAnimation: function (clearMarkers = false) {
-                if (this._watchId !== null) {
-                    navigator.geolocation.clearWatch(this._watchId);
-                    this._watchId = null;
-                }
-                if (this._animFrameId !== null) {
-                    cancelAnimationFrame(this._animFrameId);
-                    this._animFrameId = null;
-                }
-                if (clearMarkers) {
-                    this._clearLocationMarkers();
-                } else {
-                    this._currentLatLng = null;
-                }
-            },
-
-            // 更新使用者藍點與誤差圓（含平滑補間動畫）
-            _updateLocation: function (latlng, accuracy) {
-                const radius = Math.max(accuracy / 2, 10);
-
-                if (!this._userLocationMarker || !this._currentLatLng) {
-                    this._currentLatLng = latlng;
-
-                    this._userLocationMarker = L.marker(latlng, {
-                        icon: L.divIcon({
-                            className: 'user-location-dot',
-                            iconSize: [16, 16],
-                            iconAnchor: [8, 8]
-                        })
-                    }).addTo(ns.map);
-
-                    this._userLocationCircle = L.circle(latlng, radius, {
-                        color: '#1a73e8',
-                        fillColor: '#1a73e8',
-                        fillOpacity: 0.15,
-                        weight: 2
-                    }).addTo(ns.map);
-                    return;
-                }
-
-                const startLatLng = this._currentLatLng;
-                const targetLatLng = latlng;
-                const startTime = performance.now();
-                const duration = 800;
-
-                if (this._animFrameId !== null) {
-                    cancelAnimationFrame(this._animFrameId);
-                }
-
-                const animateMarker = (currentTime) => {
-                    const elapsed = currentTime - startTime;
-                    const progress = Math.min(elapsed / duration, 1);
-                    const easeProgress = 1 - Math.pow(1 - progress, 3);
-
-                    const currentLat = startLatLng[0] + (targetLatLng[0] - startLatLng[0]) * easeProgress;
-                    const currentLng = startLatLng[1] + (targetLatLng[1] - startLatLng[1]) * easeProgress;
-                    const interpolatedLatLng = [currentLat, currentLng];
-
-                    this._userLocationMarker.setLatLng(interpolatedLatLng);
-                    if (this._userLocationCircle) {
-                        this._userLocationCircle.setLatLng(interpolatedLatLng);
-                        this._userLocationCircle.setRadius(radius);
-                    }
-
-                    this._currentLatLng = interpolatedLatLng;
-
-                    if (progress < 1) {
-                        this._animFrameId = requestAnimationFrame(animateMarker);
-                    } else {
-                        this._animFrameId = null;
-                    }
-                };
-
-                this._animFrameId = requestAnimationFrame(animateMarker);
-            },
-
-            // 移除藍點與誤差圓
-            _clearLocationMarkers: function () {
-                if (this._animFrameId !== null) {
-                    cancelAnimationFrame(this._animFrameId);
-                    this._animFrameId = null;
-                }
-                if (this._userLocationMarker) {
-                    ns.map.removeLayer(this._userLocationMarker);
-                    this._userLocationMarker = null;
-                }
-                if (this._userLocationCircle) {
-                    ns.map.removeLayer(this._userLocationCircle);
-                    this._userLocationCircle = null;
-                }
-                this._currentLatLng = null;
-            },
-
-            // 定位中顯示紅底，定位完成恢復原樣
-            _setLocatingState: function (isLocating) {
-                this._isLocating = Boolean(isLocating);
-                if (!this._button) return;
-
-                this._button.style.backgroundColor = this._isLocating ? 'red' : '';
-                this._button.style.color = this._isLocating ? 'white' : '';
-            }
-        });
-
-        // 將自訂定位控制項加入地圖（右上）
+        // --- 2.9 掛載自訂定位控制項（右上） ---
         new LocateMeControl({ position: 'topright' }).addTo(ns.map);
 
-        // 顯示/關閉自訂訊息 UI 的輔助函式（容錯處理）
-        let messageAutoCloseTimer = null;
-        const clearMessageAutoCloseTimer = () => {
-            if (messageAutoCloseTimer !== null) {
-                clearTimeout(messageAutoCloseTimer);
-                messageAutoCloseTimer = null;
-            }
-        };
-
-        window.showMessageCustom = function ({
-            title = '',
-            message = '',
-            buttonText = '確定',
-            autoClose = false,
-            autoCloseDelay = 3000,
-            onClose = null,
-            onConfirm = null
-        } = {}) {
-            clearMessageAutoCloseTimer();
-
-            const overlay = document.querySelector('.message-box-overlay');
-            if (!overlay) {
-                console.warn('找不到 .message-box-overlay 元素，無法顯示訊息。', title, message);
-                if (typeof onClose === 'function') onClose();
-                return;
-            }
-            const content = overlay.querySelector('.message-box-content');
-            if (!content) {
-                console.warn('.message-box-content 不存在');
-                if (typeof onClose === 'function') onClose();
-                return;
-            }
-            const header = content.querySelector('h3');
-            const paragraph = content.querySelector('p');
-            const button = content.querySelector('button');
-
-            if (header) header.textContent = title;
-            if (paragraph) paragraph.textContent = message;
-            if (button) {
-                button.textContent = buttonText;
-                button.onclick = () => {
-                    clearMessageAutoCloseTimer();
-                    overlay.classList.remove('visible');
-                    if (typeof onConfirm === 'function') onConfirm();
-                    if (typeof onClose === 'function') onClose();
-                };
-            }
-
-            overlay.classList.add('visible');
-
-            if (autoClose) {
-                messageAutoCloseTimer = setTimeout(() => {
-                    messageAutoCloseTimer = null;
-                    overlay.classList.remove('visible');
-                    if (typeof onClose === 'function') onClose();
-                }, autoCloseDelay);
-            }
-        };
-
-        window.closeMessageCustom = function () {
-            clearMessageAutoCloseTimer();
-            const overlay = document.querySelector('.message-box-overlay');
-            if (overlay) {
-                overlay.classList.remove('visible');
-            }
-        };
-
-        // 圖層控制（右上），當切換圖層時會自動收合控制面板並記錄選擇
+        // --- 2.10 圖層切換控制項（右上） ---
         const layerControl = L.control.layers(baseLayers, null, { position: 'topright' }).addTo(ns.map);
         ns.map.on('baselayerchange', function (e) {
             console.info("基本圖層已變更:", e.name);
@@ -452,7 +132,7 @@
             }
         });
 
-        // 地圖點擊時：隱藏搜尋結果、取消標籤高亮、清除導航按鈕
+        // --- 2.11 地圖空白處點擊：收合搜尋、取消標籤高亮與導航按鈕 ---
         ns.map.on('click', () => {
             const searchResults = document.getElementById('searchResults');
             const searchContainer = document.getElementById('searchContainer');
@@ -471,7 +151,336 @@
         });
     });
 
-    // ---------- 公開方法：添加 GeoJSON 圖層（純粹圖層繪製，無清查邏輯） ----------
+    // =========================================================================
+    // 3. 快取清理輔助函式
+    // =========================================================================
+    function cleanupOldCache() {
+        const now = Date.now();
+        const EXPIRE_LIMIT = 24 * 60 * 60 * 1000; // 24小時毫秒數
+        let count = 0;
+        Object.keys(localStorage).forEach(key => {
+            if (key.startsWith('kml_time_')) {
+                const timestamp = parseInt(localStorage.getItem(key), 10);
+                if (isNaN(timestamp) || (now - timestamp > EXPIRE_LIMIT)) {
+                    const kmlId = key.replace('kml_time_', '');
+                    localStorage.removeItem(`kml_data_${kmlId}`);
+                    localStorage.removeItem(`kml_time_${kmlId}`);
+                    count++;
+                }
+            }
+        });
+        if (count > 0) console.log(`[系統] 已自動清理 ${count} 個過期的圖層快取。`);
+    }
+
+    // =========================================================================
+    // 4. 定位控制項 (開啟自動定位不 zoom in；手動點擊才 zoom in)
+    // =========================================================================
+    const LocateMeControl = L.Control.extend({
+        _userLocationMarker: null,
+        _userLocationCircle: null,
+        _watchId: null,
+        _zoomOnNextFix: false,    // 僅在手動點擊定位按鈕時為 true，拿到座標後 zoom 到藍點中心
+        _button: null,
+        _currentLatLng: null,     // 目前畫面上的平滑座標（用於動畫補間）
+        _animFrameId: null,       // 動畫 ID，避免重複排程衝突
+        _trackingEnabled: false,  // 是否處於常開定位模式
+        _isLocating: false,       // 是否正在等待定位結果（控制紅底）
+        _visibilityHandler: null, // 畫面可見性事件參考
+
+        onAdd: function () {
+            const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-locate-me');
+            const button = L.DomUtil.create('a', '', container);
+            button.href = '#';
+            button.title = '定位目前位置';
+            button.setAttribute('role', 'button');
+            button.setAttribute('aria-label', '定位目前位置');
+            button.innerHTML = `<span class="material-symbols-outlined" style="font-size: 24px; line-height: 30px;">my_location</span>`;
+
+            this._button = button;
+
+            L.DomEvent.on(button, 'click', this._handleLocateClick, this);
+
+            this._visibilityHandler = this._handleVisibilityChange.bind(this);
+            document.addEventListener('visibilitychange', this._visibilityHandler);
+
+            // 開啟網頁自動定位：只顯示藍點，不自動 zoom in
+            this._activateTracking(false);
+
+            return container;
+        },
+
+        onRemove: function () {
+            if (this._visibilityHandler) {
+                document.removeEventListener('visibilitychange', this._visibilityHandler);
+                this._visibilityHandler = null;
+            }
+            this._trackingEnabled = false;
+            this._zoomOnNextFix = false;
+            this._setLocatingState(false);
+            this._resetWatchAndAnimation(true);
+        },
+
+        // 啟動或重新觸發常開定位：先清掉舊藍點，避免重複疊加
+        _activateTracking: function (zoomToBlueDot = false) {
+            this._clearLocationMarkers();
+            this._trackingEnabled = true;
+            this._zoomOnNextFix = Boolean(zoomToBlueDot);
+            this._setLocatingState(true);
+            this._startWatchLoop();
+        },
+
+        // 手動點擊按鈕：重新定位並 zoom 到藍點中心
+        _handleLocateClick: function (e) {
+            L.DomEvent.stopPropagation(e);
+            L.DomEvent.preventDefault(e);
+            this._activateTracking(true);
+        },
+
+        // 畫面離開時暫停定位；回到畫面時立即恢復自動定位（不自動 zoom in）
+        _handleVisibilityChange: function () {
+            if (!this._trackingEnabled) return;
+
+            if (document.hidden) {
+                this._zoomOnNextFix = false;
+                this._setLocatingState(false);
+                this._resetWatchAndAnimation(true);
+            } else {
+                this._activateTracking(false);
+            }
+        },
+
+        // 啟動定位監聽
+        _startWatchLoop: function () {
+            if (!navigator.geolocation) {
+                this._handleLocationFailure();
+                return;
+            }
+
+            // 重啟前先清理舊的監聽與動畫
+            this._resetWatchAndAnimation(false);
+
+            this._watchId = navigator.geolocation.watchPosition(
+                (pos) => this._handleLocationSuccess(pos),
+                () => this._handleLocationFailure(),
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 0,
+                    timeout: 10000
+                }
+            );
+        },
+
+        // 定位成功處理
+        _handleLocationSuccess: function (pos) {
+            const lat = pos?.coords?.latitude;
+            const lng = pos?.coords?.longitude;
+            const isValidCoord = typeof lat === 'number' && typeof lng === 'number'
+                && Number.isFinite(lat) && Number.isFinite(lng);
+
+            if (!isValidCoord) {
+                this._handleLocationFailure();
+                return;
+            }
+
+            const latlng = [lat, lng];
+            const accuracy = typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
+                ? pos.coords.accuracy
+                : 0;
+
+            // 定位完成：移除紅底
+            this._setLocatingState(false);
+
+            // 僅在手動點擊定位按鈕時才 zoom in 到藍點中心
+            if (this._zoomOnNextFix) {
+                ns.map.setView(latlng, 16);
+                this._zoomOnNextFix = false;
+            }
+
+            this._updateLocation(latlng, accuracy);
+        },
+
+        // 定位不到時：不顯示藍點，不用訊息
+        _handleLocationFailure: function () {
+            this._setLocatingState(false);
+            this._clearLocationMarkers();
+        },
+
+        // 清除 watch 與動畫（可選擇是否一併移除藍點）
+        _resetWatchAndAnimation: function (clearMarkers = false) {
+            if (this._watchId !== null) {
+                navigator.geolocation.clearWatch(this._watchId);
+                this._watchId = null;
+            }
+            if (this._animFrameId !== null) {
+                cancelAnimationFrame(this._animFrameId);
+                this._animFrameId = null;
+            }
+            if (clearMarkers) {
+                this._clearLocationMarkers();
+            } else {
+                this._currentLatLng = null;
+            }
+        },
+
+        // 更新使用者藍點與誤差圓（含平滑補間動畫）
+        _updateLocation: function (latlng, accuracy) {
+            const radius = Math.max(accuracy / 2, 10);
+
+            if (!this._userLocationMarker || !this._currentLatLng) {
+                this._currentLatLng = latlng;
+
+                this._userLocationMarker = L.marker(latlng, {
+                    icon: L.divIcon({
+                        className: 'user-location-dot',
+                        iconSize: [16, 16],
+                        iconAnchor: [8, 8]
+                    })
+                }).addTo(ns.map);
+
+                this._userLocationCircle = L.circle(latlng, radius, {
+                    color: '#1a73e8',
+                    fillColor: '#1a73e8',
+                    fillOpacity: 0.15,
+                    weight: 2
+                }).addTo(ns.map);
+                return;
+            }
+
+            const startLatLng = this._currentLatLng;
+            const targetLatLng = latlng;
+            const startTime = performance.now();
+            const duration = 800;
+
+            if (this._animFrameId !== null) {
+                cancelAnimationFrame(this._animFrameId);
+            }
+
+            const animateMarker = (currentTime) => {
+                const elapsed = currentTime - startTime;
+                const progress = Math.min(elapsed / duration, 1);
+                const easeProgress = 1 - Math.pow(1 - progress, 3);
+
+                const currentLat = startLatLng[0] + (targetLatLng[0] - startLatLng[0]) * easeProgress;
+                const currentLng = startLatLng[1] + (targetLatLng[1] - startLatLng[1]) * easeProgress;
+                const interpolatedLatLng = [currentLat, currentLng];
+
+                this._userLocationMarker.setLatLng(interpolatedLatLng);
+                if (this._userLocationCircle) {
+                    this._userLocationCircle.setLatLng(interpolatedLatLng);
+                    this._userLocationCircle.setRadius(radius);
+                }
+
+                this._currentLatLng = interpolatedLatLng;
+
+                if (progress < 1) {
+                    this._animFrameId = requestAnimationFrame(animateMarker);
+                } else {
+                    this._animFrameId = null;
+                }
+            };
+
+            this._animFrameId = requestAnimationFrame(animateMarker);
+        },
+
+        // 移除藍點與誤差圓
+        _clearLocationMarkers: function () {
+            if (this._animFrameId !== null) {
+                cancelAnimationFrame(this._animFrameId);
+                this._animFrameId = null;
+            }
+            if (this._userLocationMarker) {
+                ns.map.removeLayer(this._userLocationMarker);
+                this._userLocationMarker = null;
+            }
+            if (this._userLocationCircle) {
+                ns.map.removeLayer(this._userLocationCircle);
+                this._userLocationCircle = null;
+            }
+            this._currentLatLng = null;
+        },
+
+        // 定位中顯示紅底，定位完成恢復原樣
+        _setLocatingState: function (isLocating) {
+            this._isLocating = Boolean(isLocating);
+            if (!this._button) return;
+
+            this._button.style.backgroundColor = this._isLocating ? 'red' : '';
+            this._button.style.color = this._isLocating ? 'white' : '';
+        }
+    });
+
+    // =========================================================================
+    // 5. 自訂訊息視窗 UI (showMessageCustom / closeMessageCustom)
+    // =========================================================================
+    let messageAutoCloseTimer = null;
+    const clearMessageAutoCloseTimer = () => {
+        if (messageAutoCloseTimer !== null) {
+            clearTimeout(messageAutoCloseTimer);
+            messageAutoCloseTimer = null;
+        }
+    };
+
+    window.showMessageCustom = function ({
+        title = '',
+        message = '',
+        buttonText = '確定',
+        autoClose = false,
+        autoCloseDelay = 3000,
+        onClose = null,
+        onConfirm = null
+    } = {}) {
+        clearMessageAutoCloseTimer();
+
+        const overlay = document.querySelector('.message-box-overlay');
+        if (!overlay) {
+            console.warn('找不到 .message-box-overlay 元素，無法顯示訊息。', title, message);
+            if (typeof onClose === 'function') onClose();
+            return;
+        }
+        const content = overlay.querySelector('.message-box-content');
+        if (!content) {
+            console.warn('.message-box-content 不存在');
+            if (typeof onClose === 'function') onClose();
+            return;
+        }
+        const header = content.querySelector('h3');
+        const paragraph = content.querySelector('p');
+        const button = content.querySelector('button');
+
+        if (header) header.textContent = title;
+        if (paragraph) paragraph.textContent = message;
+        if (button) {
+            button.textContent = buttonText;
+            button.onclick = () => {
+                clearMessageAutoCloseTimer();
+                overlay.classList.remove('visible');
+                if (typeof onConfirm === 'function') onConfirm();
+                if (typeof onClose === 'function') onClose();
+            };
+        }
+
+        overlay.classList.add('visible');
+
+        if (autoClose) {
+            messageAutoCloseTimer = setTimeout(() => {
+                messageAutoCloseTimer = null;
+                overlay.classList.remove('visible');
+                if (typeof onClose === 'function') onClose();
+            }, autoCloseDelay);
+        }
+    };
+
+    window.closeMessageCustom = function () {
+        clearMessageAutoCloseTimer();
+        const overlay = document.querySelector('.message-box-overlay');
+        if (overlay) {
+            overlay.classList.remove('visible');
+        }
+    };
+
+    // =========================================================================
+    // 6. GeoJSON 圖層繪製與清除 (純粹圖層繪製，無清查邏輯)
+    // =========================================================================
     window.addGeoJsonLayers = function (geojsonFeatures = []) {
         if (!ns.map) return;
 
@@ -493,6 +502,38 @@
 
         const canvasRenderer = L.canvas({ padding: 0.1 });
 
+        // 單點追蹤狀態（記錄目前高亮的點位與標籤）
+        let selectedDot = null;
+        let activeLabelSpan = null;
+
+        const resetDotStyle = (dot) => {
+            if (!dot || !dot.feature) return;
+            dot.setStyle({
+                ...defaultStyle,
+                radius: dot.feature.properties?.radius || defaultStyle.radius,
+                fillColor: dot.feature.properties?.fillColor || defaultStyle.fillColor,
+                fillOpacity: dot.feature.properties?.fillOpacity ?? defaultStyle.fillOpacity,
+                color: dot.feature.properties?.color || defaultStyle.color,
+                weight: defaultStyle.weight
+            });
+        };
+
+        const clearDotSelection = () => {
+            window.currentSelectedPoint = null;
+            if (selectedDot) {
+                resetDotStyle(selectedDot);
+                selectedDot = null;
+            }
+            if (activeLabelSpan) {
+                activeLabelSpan.classList.remove('label-active');
+                activeLabelSpan = null;
+            }
+            document.querySelectorAll('.marker-label span.label-active').forEach(s => {
+                s.classList.remove('label-active');
+            });
+            ns.navButtons.clearLayers();
+        };
+
         // 3. 逐一繪製 Feature
         geojsonFeatures.forEach(feature => {
             const type = feature?.geometry?.type;
@@ -505,7 +546,6 @@
                 const name = feature.properties?.name || feature.properties?.title || '未命名';
                 const labelId = `label-${String(coords[1])}-${String(coords[0])}`.replace(/\./g, '_');
 
-                // 完全依賴傳入 Feature 的屬性渲染，不再主動檢查 auditLayersState
                 const featureStyle = {
                     ...defaultStyle,
                     radius: feature.properties?.radius || defaultStyle.radius,
@@ -521,30 +561,29 @@
 
                 dot.feature = feature;
 
-                // 點擊事件：選取高亮與發送選取點位
+                // 點擊事件：選取高亮與發送選取點位（單點追蹤，不遍歷全部點位）
                 dot.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
 
                     window.currentSelectedPoint = feature;
 
-                    // 重置所有點位為原始 feature 樣式
-                    ns.markers.eachLayer(layer => {
-                        if (layer instanceof L.CircleMarker && layer.feature) {
-                            layer.setStyle({
-                                ...defaultStyle,
-                                fillColor: layer.feature.properties?.fillColor || defaultStyle.fillColor,
-                                color: layer.feature.properties?.color || defaultStyle.color,
-                                weight: defaultStyle.weight
-                            });
-                        }
-                    });
+                    if (selectedDot && selectedDot !== dot) {
+                        resetDotStyle(selectedDot);
+                    }
+                    selectedDot = dot;
 
                     // 高亮當前點 (套用黃色邊框)
                     dot.setStyle({ weight: 4, color: '#ffff00' });
 
-                    document.querySelectorAll('.marker-label span').forEach(s => s.classList.remove('label-active'));
+                    if (activeLabelSpan) {
+                        activeLabelSpan.classList.remove('label-active');
+                        activeLabelSpan = null;
+                    }
                     const targetSpan = document.getElementById(labelId);
-                    if (targetSpan) targetSpan.classList.add('label-active');
+                    if (targetSpan) {
+                        targetSpan.classList.add('label-active');
+                        activeLabelSpan = targetSpan;
+                    }
 
                     if (typeof window.createNavButton === 'function') {
                         window.createNavButton(latlng, name);
@@ -587,28 +626,31 @@
             }
         });
 
-        // 4. 點擊地圖空白處：解除點位選取高亮
-        ns.map.off('click').on('click', () => {
-            window.currentSelectedPoint = null;
-            ns.markers.eachLayer(layer => {
-                if (layer instanceof L.CircleMarker && layer.feature) {
-                    layer.setStyle({
-                        ...defaultStyle,
-                        fillColor: layer.feature.properties?.fillColor || defaultStyle.fillColor,
-                        color: layer.feature.properties?.color || defaultStyle.color,
-                        weight: defaultStyle.weight
-                    });
-                }
-            });
-            document.querySelectorAll('.marker-label span').forEach(s => s.classList.remove('label-active'));
-            ns.navButtons.clearLayers();
-        });
+        // 4. 點擊地圖空白處：解除點位選取高亮（避免重複綁定 map 事件）
+        if (ns._clearSelectionHandler) {
+            ns.map.off('click', ns._clearSelectionHandler);
+        }
+        ns._clearSelectionHandler = clearDotSelection;
+        ns.map.on('click', ns._clearSelectionHandler);
 
         // 保存傳入的圖層資料
         ns.allKmlFeatures = geojsonFeatures;
     };
 
-    // ---------- 公開方法：建立導航按鈕（v2.02 Canvas 相容版） ----------
+    // 清除所有 KML/GeoJSON 圖層、標記、導航按鈕
+    window.clearAllKmlLayers = function () {
+        ns.markers.clearLayers();
+        ns.navButtons.clearLayers();
+        ns.geoJsonLayers.clearLayers();
+        window.allKmlFeatures = [];
+        ns.allKmlFeatures = [];
+        ns.currentKmlLayerId = null;
+        console.info('所有 KML 圖層和相關數據已清除。');
+    };
+
+    // =========================================================================
+    // 7. 導航按鈕模組 (v2.02 Canvas 相容版)
+    // =========================================================================
     window.createNavButton = function (latlng, name) {
         if (!ns.map) {
             console.error("地圖尚未初始化。");
@@ -618,7 +660,7 @@
         // 1. 清除現有的導航按鈕（確保畫面上同時只有一個導航目標）
         ns.navButtons.clearLayers();
 
-        // 2. 修正 Google Maps URL 格式（修正原本 0{latlng...} 的錯誤）
+        // 2. Google Maps URL 格式
         const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${latlng.lat},${latlng.lng}`;
 
         // 3. 建立按鈕 HTML
@@ -633,14 +675,13 @@
             className: 'nav-button-icon',
             html: buttonHtml,
             iconSize: [50, 50],
-            iconAnchor: [25, 25] // 居中對齊紅點
+            iconAnchor: [25, 25] // 居中對齊點位
         });
 
-        // 5. 建立 Marker
-        // 注意：導航按鈕必須使用 L.marker (DOM)，不可使用 CircleMarker，否則圖示無法顯示
+        // 5. 建立 Marker（必須使用 DOM 的 L.marker 才能顯示圖示）
         const navMarker = L.marker(latlng, {
             icon: buttonIcon,
-            zIndexOffset: 5000, // 確保在所有紅點之上
+            zIndexOffset: 5000, // 確保在所有點位之上
             interactive: true
         }).addTo(ns.navButtons);
 
@@ -660,13 +701,12 @@
         console.info(`已為 ${name} 創建導航圖示 (${latlng.lat}, ${latlng.lng})`);
     };
 
-    // ---------- 輔助函式：多邊形質心（面積加權） ----------
-    // 備註：輸入為 polygon 的外環點陣列（[ [lon,lat], ... ]），回傳 [lon, lat]
-    // 若計算失敗則回傳座標平均值作為 fallback
+    // =========================================================================
+    // 8. 幾何計算輔助函式 (多邊形質心 / 線段中點)
+    // =========================================================================
     window.getPolygonCentroid = function (coords) {
         if (!Array.isArray(coords) || coords.length === 0) return null;
 
-        // 使用面積加權質心公式（多邊形非自交）
         let area = 0;
         let cx = 0;
         let cy = 0;
@@ -682,7 +722,6 @@
         }
 
         if (Math.abs(area) < 1e-12) {
-            // 面積接近零 -> fallback 為平均值
             let sx = 0, sy = 0;
             coords.forEach(p => { sx += p[0]; sy += p[1]; });
             return [sx / n, sy / n];
@@ -694,15 +733,12 @@
         return [cx, cy];
     };
 
-    // ---------- 輔助函式：LineString 中點（依長度計算） ----------
-    // 備註：輸入 coords 為 [ [lon,lat], ... ]，回傳 [lon,lat]（實作會沿線段找長度的一半位置）
     window.getLineStringMidpoint = function (coords) {
         if (!Array.isArray(coords) || coords.length === 0) return null;
         if (coords.length === 1) return coords[0];
 
-        // 計算每段長度（Haversine 或簡單歐氏差距均可；此處採簡化的地面距離估算）
         const toRad = deg => deg * Math.PI / 180;
-        const R = 6371000; // 地球半徑 (m)
+        const R = 6371000;
         function dist(a, b) {
             const lat1 = toRad(a[1]), lon1 = toRad(a[0]);
             const lat2 = toRad(b[1]), lon2 = toRad(b[0]);
@@ -735,29 +771,16 @@
             acc += segLengths[i];
         }
 
-        // fallback: 回傳中間索引
         const mid = Math.floor(coords.length / 2);
         return coords[mid];
     };
 
-    // ---------- 清除所有 KML/GeoJSON 圖層、標記、導航按鈕 ----------
-    window.clearAllKmlLayers = function () {
-        ns.markers.clearLayers();
-        ns.navButtons.clearLayers();
-        ns.geoJsonLayers.clearLayers();
-        window.allKmlFeatures = [];
-        ns.allKmlFeatures = [];
-        ns.currentKmlLayerId = null;
-        console.info('所有 KML 圖層和相關數據已清除。');
-    };
-
-    /**
-     * 從 Firestore 載入特定的 KML 圖層資料 (GeoJSON 格式)
-     * 路徑對應：artifacts / kmldata-d22fb / public / data / kmlLayers / {kmlId}
-     */
+    // =========================================================================
+    // 9. Firestore KML 圖層載入與本地快取
+    // =========================================================================
     window.loadKmlLayerFromFirestore = async function (kmlId) {
-        const ns = window.mapNamespace; // 取得 map-logic.js 定義的命名空間
-        const APP_ID = 'kmldata-d22fb'; // 根據 Firebase 控制台確定的路徑 ID
+        const ns = window.mapNamespace;
+        const APP_ID = 'kmldata-d22fb';
 
         // 1. 防呆與狀態檢查
         if (!kmlId) return;
@@ -765,28 +788,26 @@
             console.log("⏳ 圖層正在載入中，請稍候...");
             return;
         }
-        ns.isLoadingKml = true; // 上鎖，防止連點重複觸發
+        ns.isLoadingKml = true;
 
         const CONTENT_CACHE_KEY = `kml_data_${kmlId}`;
 
         try {
-            // 2. 數據層優化：嘗試從本地 LocalStorage 讀取
+            // 2. 嘗試從本地 LocalStorage 讀取快取
             const cachedContent = localStorage.getItem(CONTENT_CACHE_KEY);
 
             if (cachedContent) {
                 console.log(`%c[數據快取命中] 載入圖層: ${kmlId}`, "color: #2196F3; font-weight: bold;");
                 const kmlData = JSON.parse(cachedContent);
 
-                // 直接執行清理與渲染流程
-                if (typeof clearExistingLayers === 'function') clearExistingLayers(ns);
-                if (typeof renderKmlData === 'function') renderKmlData(kmlData, kmlId);
+                clearExistingLayers(ns);
+                renderKmlData(kmlData, kmlId);
                 return;
             }
 
-            // 3. 快取失效：從正確的嵌套路徑下載圖層
+            // 3. 快取失效：從 Firestore 下載圖層資料
             console.log(`%c[網路讀取] 開始下載圖層資料: ${kmlId}`, "color: #f44336;");
 
-            // ✨ 關鍵修正：依照 artifacts 嵌套結構進行路徑定位
             const doc = await db.collection('artifacts').doc(APP_ID)
                 .collection('public').doc('data')
                 .collection('kmlLayers').doc(kmlId).get();
@@ -794,29 +815,26 @@
             console.log(`%c🔥 [Firestore Read] 成功下載特定圖層內容`, "color: white; background: red; padding: 2px 5px;");
 
             if (!doc.exists) {
-                // 提供完整錯誤路徑以便 Debug
                 console.error("❌ 找不到文件於路徑: ", `artifacts/${APP_ID}/public/data/kmlLayers/${kmlId}`);
                 throw new Error('資料庫中找不到該圖層，可能已被刪除。');
             }
 
             const kmlData = doc.data();
 
-            // 4. 更新本地快取 (供下次使用)
+            // 4. 更新本地快取
             try {
                 localStorage.setItem(CONTENT_CACHE_KEY, JSON.stringify(kmlData));
             } catch (e) {
-                // 若 GeoJSON 超過 LocalStorage 5MB 限制
                 console.warn("⚠️ LocalStorage 空間不足，無法快取此圖層內容。");
             }
 
             // 5. 執行渲染
-            if (typeof clearExistingLayers === 'function') clearExistingLayers(ns);
-            if (typeof renderKmlData === 'function') renderKmlData(kmlData, kmlId);
+            clearExistingLayers(ns);
+            renderKmlData(kmlData, kmlId);
 
         } catch (error) {
             console.error("❌ 載入圖層失敗:", error);
 
-            // 顯示自訂訊息視窗
             if (window.showMessageCustom) {
                 window.showMessageCustom({
                     title: '載入失敗',
@@ -825,19 +843,17 @@
                 });
             }
         } finally {
-            ns.isLoadingKml = false; // 解鎖狀態
+            ns.isLoadingKml = false;
         }
     };
 
-    /**
-     * 輔助函式：清理地圖上現有的所有圖層與標記
-     */
+    // 清理地圖上現有的圖層與標記
     function clearExistingLayers(ns) {
         if (ns.geoJsonLayers) ns.geoJsonLayers.clearLayers();
         if (ns.markers) ns.markers.clearLayers();
     }
 
-    // 抽離出的渲染邏輯（確保快取與網路共用同一套顯示流程）
+    // 渲染邏輯（快取與網路共用）
     function renderKmlData(kmlData, kmlId) {
         let geojson = kmlData.geojson;
 
@@ -861,21 +877,17 @@
         // 繪製地圖
         window.addGeoJsonLayers(loadedFeatures);
 
-        // 自動縮放至圖層範圍並校正 Canvas 容器尺寸
+        // 自動縮放至圖層範圍
         const allLayers = L.featureGroup([ns.geoJsonLayers, ns.markers]);
         const bounds = allLayers.getBounds();
         if (bounds && bounds.isValid()) {
             ns.map.fitBounds(bounds, { padding: L.point(50, 50) });
         }
-        try {
-            ns.map.invalidateSize({ pan: false });
-            setTimeout(() => {
-                try { ns.map.invalidateSize({ pan: false }); } catch {}
-            }, 120);
-        } catch {}
     }
 
-    // 如果需要外部存取命名空間，也可透過 window.mapLogic 取得（非必要）
+    // =========================================================================
+    // 10. 外部存取介面
+    // =========================================================================
     window.mapLogic = window.mapLogic || {};
     window.mapLogic._internal = ns;
 })();
