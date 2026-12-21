@@ -1,4 +1,4 @@
-// map-logic.js v3.66 (分區整理版：自動定位不 zoom in，手動點擊定位才 zoom in；定位藍點與誤差圓 interactive: false)
+// map-logic.js v3.67 (分區整理版：自動定位不 zoom in，手動點擊定位才 zoom in；定位藍點與誤差圓 interactive: false；自動定位完成後補一次 forceMapRefresh)
 
 (function () {
     'use strict';
@@ -180,6 +180,7 @@
         _userLocationCircle: null,
         _watchId: null,
         _zoomOnNextFix: false,    // 僅在手動點擊定位按鈕時為 true，拿到座標後 zoom 到藍點中心
+        _hasRefreshedAfterAutoLocate: false, // 自動定位首次完成後是否已補做 forceMapRefresh
         _button: null,
         _currentLatLng: null,     // 目前畫面上的平滑座標（用於動畫補間）
         _animFrameId: null,       // 動畫 ID，避免重複排程衝突
@@ -216,6 +217,7 @@
             }
             this._trackingEnabled = false;
             this._zoomOnNextFix = false;
+            this._hasRefreshedAfterAutoLocate = false;
             this._setLocatingState(false);
             this._resetWatchAndAnimation(true);
         },
@@ -225,6 +227,9 @@
             this._clearLocationMarkers();
             this._trackingEnabled = true;
             this._zoomOnNextFix = Boolean(zoomToBlueDot);
+            if (!this._zoomOnNextFix) {
+                this._hasRefreshedAfterAutoLocate = false;
+            }
             this._setLocatingState(true);
             this._startWatchLoop();
         },
@@ -294,6 +299,14 @@
             if (this._zoomOnNextFix) {
                 ns.map.setView(latlng, 16);
                 this._zoomOnNextFix = false;
+            } else if (!this._hasRefreshedAfterAutoLocate) {
+                // 自動定位不會觸發 setView/zoomend，首次拿到座標完成後主動補一次地圖互動刷新
+                this._hasRefreshedAfterAutoLocate = true;
+                setTimeout(() => {
+                    if (typeof window.forceMapRefresh === 'function') {
+                        window.forceMapRefresh(false);
+                    }
+                }, 100);
             }
 
             this._updateLocation(latlng, accuracy);
