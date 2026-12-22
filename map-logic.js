@@ -709,9 +709,9 @@
 
         const canvasRenderer = L.canvas({ padding: 0.1 });
 
-        // 單點追蹤狀態（記錄目前高亮的點位與標籤）
-        let selectedDot = null;
-        let activeLabelSpan = null;
+       // 改掛在 ns 上，讓 restoreMapSelection 也能同步追蹤，避免黃圈殘留
+        ns.selectedDot = null;
+        ns.activeLabelSpan = null;
 
         const resetDotStyle = (dot) => {
             if (!dot || !dot.feature) return;
@@ -721,19 +721,20 @@
                 fillColor: dot.feature.properties?.fillColor || defaultStyle.fillColor,
                 fillOpacity: dot.feature.properties?.fillOpacity ?? defaultStyle.fillOpacity,
                 color: dot.feature.properties?.color || defaultStyle.color,
-                weight: defaultStyle.weight
+                weight: dot.feature.properties?.weight ?? defaultStyle.weight
             });
         };
+        ns.resetDotStyle = resetDotStyle;
 
         const clearDotSelection = () => {
             window.currentSelectedPoint = null;
-            if (selectedDot) {
-                resetDotStyle(selectedDot);
-                selectedDot = null;
+            if (ns.selectedDot) {
+                resetDotStyle(ns.selectedDot);
+                ns.selectedDot = null;
             }
-            if (activeLabelSpan) {
-                activeLabelSpan.classList.remove('label-active');
-                activeLabelSpan = null;
+            if (ns.activeLabelSpan) {
+                ns.activeLabelSpan.classList.remove('label-active');
+                ns.activeLabelSpan = null;
             }
             document.querySelectorAll('.marker-label span.label-active').forEach(s => {
                 s.classList.remove('label-active');
@@ -775,22 +776,22 @@
 
                     window.currentSelectedPoint = feature;
 
-                    if (selectedDot && selectedDot !== dot) {
-                        resetDotStyle(selectedDot);
+                    if (ns.selectedDot && ns.selectedDot !== dot) {
+                        resetDotStyle(ns.selectedDot);
                     }
-                    selectedDot = dot;
+                    ns.selectedDot = dot;
 
                     // 高亮當前點 (套用黃色邊框)
                     dot.setStyle({ weight: 4, color: '#ffff00' });
 
-                    if (activeLabelSpan) {
-                        activeLabelSpan.classList.remove('label-active');
-                        activeLabelSpan = null;
+                    if (ns.activeLabelSpan) {
+                        ns.activeLabelSpan.classList.remove('label-active');
+                        ns.activeLabelSpan = null;
                     }
                     const targetSpan = document.getElementById(labelId);
                     if (targetSpan) {
                         targetSpan.classList.add('label-active');
-                        activeLabelSpan = targetSpan;
+                        ns.activeLabelSpan = targetSpan;
                     }
 
                     if (typeof window.createNavButton === 'function') {
@@ -983,10 +984,14 @@
         }
 
         if (matchedLayer) {
+            if (ns.selectedDot && ns.selectedDot !== matchedLayer && typeof ns.resetDotStyle === 'function') {
+                ns.resetDotStyle(ns.selectedDot);
+            }
             window.currentSelectedPoint = matchedLayer.feature || matchedLayer;
             matchedLayer.setStyle({ weight: 4, color: '#ffff00' });
+            ns.selectedDot = matchedLayer;
         }
-
+        
         const latlng = resolveLatLng(candidate, matchedLayer);
         if (!latlng) return matchedLayer;
 
@@ -994,9 +999,11 @@
         document.querySelectorAll('.marker-label span.label-active').forEach((el) => {
             if (el.id !== labelId) el.classList.remove('label-active');
         });
+        
         const targetSpan = document.getElementById(labelId);
         if (targetSpan) {
             targetSpan.classList.add('label-active');
+            ns.activeLabelSpan = targetSpan;
         }
 
         const displayName = targetKey || matchedLayer?.feature?.properties?.name || '未命名';
