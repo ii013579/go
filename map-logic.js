@@ -1,4 +1,4 @@
-// map-logic.js v3.70 (導航按鈕下移一格+紫色底色、restoreMapSelection 同步 ns.selectedDot/ns.activeLabelSpan)
+// map-logic.js v3.71 (抽出 ensureIntegratedStyles CSS、導航按鈕改 logo.ico + 導航、定位狀態改用 class)
 
 (function () {
     'use strict';
@@ -35,72 +35,7 @@
     }
 
     function ensureIntegratedStyles() {
-        if (document.getElementById('map-logic-integrated-styles')) return;
-        const style = document.createElement('style');
-        style.id = 'map-logic-integrated-styles';
-        style.textContent = `
-            .nav-button-icon {
-                background: transparent !important;
-                border: none !important;
-            }
-            .marker-label span {
-                pointer-events: none;
-                cursor: default;
-            }
-            .marker-label span.label-active {
-                pointer-events: auto;
-                cursor: pointer;
-                user-select: text;
-                -webkit-user-select: text;
-            }
-            .nav-text-action-wrapper {
-                position: fixed;
-                left: 50%;
-                bottom: 112px;
-                transform: translateX(-50%);
-                display: none;
-                align-items: center;
-                justify-content: center;
-                z-index: 1005;
-                pointer-events: none;
-            }
-            .nav-text-action-wrapper.visible {
-                display: flex;
-            }
-            .nav-text-action-btn {
-                pointer-events: auto;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: 6px;
-                min-width: 118px;
-                padding: 9px 18px;
-                border: none;
-                border-radius: 8px;
-                background: #FF00FF;
-                color: #ffffff;
-                font-size: 15px;
-                font-weight: 700;
-                letter-spacing: 0.04em;
-                box-shadow: 0 3px 10px rgba(255, 0, 255, 0.35);
-                cursor: pointer;
-                transition: transform 0.12s ease, background-color 0.12s ease;
-            }
-            .nav-text-action-btn:active {
-                transform: scale(0.97);
-                background: #d900d9;
-            }
-            .nav-text-action-dot {
-                display: none;
-            }
-            .nav-text-action-icon {
-                width: 18px;
-                height: 18px;
-                object-fit: contain;
-                flex-shrink: 0;
-            }
-        `;
-        document.head.appendChild(style);
+        // 已抽離至外部 CSS 檔，保留空函式以維持呼叫相容
     }
 
     function ensureNavTextButton() {
@@ -111,7 +46,7 @@
             wrapper.className = 'nav-text-action-wrapper';
             wrapper.innerHTML = `
                 <button id="navTextActionBtn" type="button" class="nav-text-action-btn" aria-label="導航">
-                    <img src="logo.ico" alt="" class="nav-text-action-icon" aria-hidden="true" />
+                    <img src="logo.ico" alt="" class="nav-text-action-icon" aria-hidden="true" onerror="this.style.display='none'" />
                     <span>導航</span>
                 </button>
             `;
@@ -613,6 +548,7 @@
             this._isLocating = Boolean(isLocating);
             if (!this._button) return;
 
+            this._button.classList.toggle('is-locating', this._isLocating);
             this._button.style.backgroundColor = this._isLocating ? 'red' : '';
             this._button.style.color = this._isLocating ? 'white' : '';
         }
