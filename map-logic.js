@@ -1,4 +1,4 @@
-// map-logic.js v3.67 (分區整理版：自動定位不 zoom in，手動點擊定位才 zoom in；定位藍點與誤差圓 interactive: false；自動定位完成後補一次 forceMapRefresh)
+// map-logic.js v3.68 (整合新增「導航」文字按鈕、高亮文字點擊複製、v3.67 定位與互動修正)
 
 (function () {
     'use strict';
@@ -16,6 +16,194 @@
         isLoadingKml: false
     };
     window.mapNamespace = ns;
+
+    // =========================================================================
+    // 1.1 導航文字按鈕、高亮文字複製與必要樣式輔助
+    // =========================================================================
+    function getGoogleMapsDirUrl(latlng) {
+        if (!latlng) return null;
+        const lat = typeof latlng.lat === 'number' ? latlng.lat : latlng[0];
+        const lng = typeof latlng.lng === 'number' ? latlng.lng : latlng[1];
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+    }
+
+    function openNavigationForLatLng(latlng) {
+        const url = getGoogleMapsDirUrl(latlng);
+        if (!url) return;
+        window.open(url, '_blank');
+    }
+
+    function ensureIntegratedStyles() {
+        if (document.getElementById('map-logic-integrated-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'map-logic-integrated-styles';
+        style.textContent = `
+            .nav-button-icon {
+                background: transparent !important;
+                border: none !important;
+            }
+            .marker-label span {
+                pointer-events: none;
+                cursor: default;
+            }
+            .marker-label span.label-active {
+                pointer-events: auto;
+                cursor: pointer;
+                user-select: text;
+                -webkit-user-select: text;
+            }
+            .nav-text-action-wrapper {
+                position: fixed;
+                left: 50%;
+                bottom: 112px;
+                transform: translateX(-50%);
+                display: none;
+                align-items: center;
+                justify-content: center;
+                z-index: 1005;
+                pointer-events: none;
+            }
+            .nav-text-action-wrapper.visible {
+                display: flex;
+            }
+            .nav-text-action-btn {
+                pointer-events: auto;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+                min-width: 118px;
+                padding: 9px 18px;
+                border: none;
+                border-radius: 8px;
+                background: #e53935;
+                color: #ffffff;
+                font-size: 15px;
+                font-weight: 700;
+                letter-spacing: 0.04em;
+                box-shadow: 0 3px 10px rgba(229, 57, 53, 0.35);
+                cursor: pointer;
+                transition: transform 0.12s ease, background-color 0.12s ease;
+            }
+            .nav-text-action-btn:active {
+                transform: scale(0.97);
+                background: #c62828;
+            }
+            .nav-text-action-dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                background: #ffffff;
+                flex-shrink: 0;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function ensureNavTextButton() {
+        let wrapper = document.getElementById('navTextActionWrapper');
+        if (!wrapper) {
+            wrapper = document.createElement('div');
+            wrapper.id = 'navTextActionWrapper';
+            wrapper.className = 'nav-text-action-wrapper';
+            wrapper.innerHTML = `
+                <button id="navTextActionBtn" type="button" class="nav-text-action-btn" aria-label="導航">
+                    <span class="nav-text-action-dot" aria-hidden="true"></span>
+                    <span>導航</span>
+                </button>
+            `;
+            document.body.appendChild(wrapper);
+
+            const btn = wrapper.querySelector('#navTextActionBtn');
+            if (btn) {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const targetLatLng = ns.currentNavLatLng || (
+                        Array.isArray(window.currentSelectedPoint?.geometry?.coordinates)
+                            ? L.latLng(
+                                window.currentSelectedPoint.geometry.coordinates[1],
+                                window.currentSelectedPoint.geometry.coordinates[0]
+                            )
+                            : null
+                    );
+                    if (targetLatLng) {
+                        openNavigationForLatLng(targetLatLng);
+                    }
+                });
+            }
+        }
+        return wrapper;
+    }
+
+    function setNavTextButtonVisible(visible, latlng = null) {
+        const wrapper = ensureNavTextButton();
+        if (visible && latlng) {
+            ns.currentNavLatLng = latlng;
+            wrapper.classList.add('visible');
+        } else {
+            ns.currentNavLatLng = null;
+            wrapper.classList.remove('visible');
+        }
+    }
+
+    async function copyTextToClipboard(text) {
+        if (!text) return false;
+
+        if (navigator.clipboard && window.isSecureContext) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (_) {
+                // fallback below
+            }
+        }
+
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.top = '-9999px';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        textarea.setSelectionRange(0, textarea.value.length);
+
+        let ok = false;
+        try {
+            ok = document.execCommand('copy');
+        } catch (_) {
+            ok = false;
+        }
+        document.body.removeChild(textarea);
+        return ok;
+    }
+
+    function initHighlightedLabelCopy() {
+        if (ns._labelCopyBound) return;
+        ns._labelCopyBound = true;
+
+        document.addEventListener('click', async (e) => {
+            const activeLabel = e.target.closest('.marker-label span.label-active');
+            if (!activeLabel) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            const text = (activeLabel.textContent || '').trim();
+            if (!text) return;
+
+            const ok = await copyTextToClipboard(text);
+            if (typeof window.showMessageCustom === 'function') {
+                window.showMessageCustom({
+                    title: ok ? '已複製' : '複製失敗',
+                    message: ok ? `已複製：${text}` : '請手動長按複製文字',
+                    autoClose: true,
+                    autoCloseDelay: 1200
+                });
+            }
+        }, true);
+    }
 
     // =========================================================================
     // 2. 地圖初始化、底圖與控制項掛載 (DOMContentLoaded)
@@ -50,7 +238,10 @@
         window.markers = ns.markers;
         window.mapNamespace = ns;
 
-        // --- 2.4 啟動清查系統底部控制選單 ---
+        // --- 2.4 啟動清查系統底部控制選單與整合 UI ---
+        ensureIntegratedStyles();
+        ensureNavTextButton();
+        initHighlightedLabelCopy();
         if (window.initBottomAuditControl) {
             window.initBottomAuditControl(ns.map);
         }
@@ -148,6 +339,7 @@
                 el.classList.remove('label-active');
             });
             ns.navButtons.clearLayers();
+            setNavTextButtonVisible(false);
         });
     });
 
@@ -547,6 +739,7 @@
                 s.classList.remove('label-active');
             });
             ns.navButtons.clearLayers();
+            setNavTextButtonVisible(false);
         };
 
         // 3. 逐一繪製 Feature
@@ -656,6 +849,7 @@
     window.clearAllKmlLayers = function () {
         ns.markers.clearLayers();
         ns.navButtons.clearLayers();
+        setNavTextButtonVisible(false);
         ns.geoJsonLayers.clearLayers();
         window.allKmlFeatures = [];
         ns.allKmlFeatures = [];
@@ -675,8 +869,9 @@
         // 1. 清除現有的導航按鈕（確保畫面上同時只有一個導航目標）
         ns.navButtons.clearLayers();
 
-        // 2. Google Maps URL 格式
-        const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${latlng.lat},${latlng.lng}`;
+        // 2. Google Maps URL 格式與同步顯示「導航」文字按鈕
+        const googleMapsUrl = getGoogleMapsDirUrl(latlng);
+        setNavTextButtonVisible(true, latlng);
 
         // 3. 建立按鈕 HTML
         const buttonHtml = `
