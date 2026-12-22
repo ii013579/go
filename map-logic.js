@@ -1,4 +1,4 @@
-// map-logic.js v3.68 (整合新增「導航」文字按鈕、高亮文字點擊複製、v3.67 定位與互動修正)
+// map-logic.js v3.69 (整合 window.restoreMapSelection、導航文字按鈕、高亮文字點擊複製、v3.67 定位與互動修正)
 
 (function () {
     'use strict';
@@ -495,16 +495,12 @@
                 // 自動定位不會觸發 setView/zoomend，首次拿到座標完成後主動補一次地圖互動刷新
                 this._hasRefreshedAfterAutoLocate = true;
                 setTimeout(() => {
-                    // 若使用者已經選取點位並顯示導航，就不刷新以免取消選取狀態
-                    if (window.currentSelectedPoint || ns.currentNavLatLng) {
-                        return;
-                    }
                     if (typeof window.forceMapRefresh === 'function') {
                         window.forceMapRefresh(false);
                     }
                 }, 100);
             }
-            
+
             this._updateLocation(latlng, accuracy);
         },
 
@@ -864,55 +860,161 @@
     // =========================================================================
     // 7. 導航按鈕模組 (v2.02 Canvas 相容版)
     // =========================================================================
-    window.createNavButton = function (latlng, name) {
-        if (!ns.map) {
-            console.error("地圖尚未初始化。");
-            return;
-        }
+    function renderNavMarkerOnly(latlng, name) {
+        if (!ns.map || !latlng) return;
 
-        // 1. 清除現有的導航按鈕（確保畫面上同時只有一個導航目標）
         ns.navButtons.clearLayers();
 
-        // 2. Google Maps URL 格式與同步顯示「導航」文字按鈕
         const googleMapsUrl = getGoogleMapsDirUrl(latlng);
         setNavTextButtonVisible(true, latlng);
 
-        // 3. 建立按鈕 HTML
         const buttonHtml = `
            <div class="nav-button-content">
                <img src="https://i0.wp.com/canadasafetycouncil.org/wp-content/uploads/2018/08/offroad.png" alt="導航" />
            </div>
         `;
 
-        // 4. 定義圖標
         const buttonIcon = L.divIcon({
             className: 'nav-button-icon',
             html: buttonHtml,
             iconSize: [50, 50],
-            iconAnchor: [25, 25] // 居中對齊點位
+            iconAnchor: [25, 25]
         });
 
-        // 5. 建立 Marker（必須使用 DOM 的 L.marker 才能顯示圖示）
         const navMarker = L.marker(latlng, {
             icon: buttonIcon,
-            zIndexOffset: 5000, // 確保在所有點位之上
+            zIndexOffset: 5000,
             interactive: true
         }).addTo(ns.navButtons);
 
-        // 6. 導航跳轉事件
         navMarker.on('click', function (e) {
             L.DomEvent.stopPropagation(e);
-            window.open(googleMapsUrl, '_blank');
+            if (googleMapsUrl) {
+                window.open(googleMapsUrl, '_blank');
+            }
         });
 
-        // 7. 地圖自動對焦到該位置
+        console.info(`已為 ${name || '點位'} 創建導航圖示 (${latlng.lat}, ${latlng.lng})`);
+    }
+
+    window.createNavButton = function (latlng, name) {
+        if (!ns.map) {
+            console.error("地圖尚未初始化。");
+            return;
+        }
+
+        renderNavMarkerOnly(latlng, name);
+
+        // 地圖自動對焦到該位置
         try {
             ns.map.panTo(latlng, { animate: true, duration: 0.5 });
         } catch (e) {
             ns.map.setView(latlng);
         }
+    };
 
-        console.info(`已為 ${name} 創建導航圖示 (${latlng.lat}, ${latlng.lng})`);
+    // =========================================================================
+    // 7.1 選取狀態還原模組 (集中於 map-logic.js，相容 audit-module.js 著色)
+    // =========================================================================
+    function resolvePointKey(target) {
+        if (!target) return '';
+        if (typeof target === 'string') return target.trim();
+        const props = target.feature?.properties || target.options?.properties || target.properties || {};
+        return String(props.auditPointKey || props.name || props.title || target.id || '').trim();
+    }
+
+    function resolveLatLng(target, matchedLayer) {
+        if (matchedLayer && typeof matchedLayer.getLatLng === 'function') {
+            return matchedLayer.getLatLng();
+        }
+        if (target && typeof target.getLatLng === 'function') {
+            return target.getLatLng();
+        }
+        const coords = target?.feature?.geometry?.coordinates || target?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length >= 2) {
+            const lng = Number(coords[0]);
+            const lat = Number(coords[1]);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                return L.latLng(lat, lng);
+            }
+        }
+        if (ns.currentNavLatLng) {
+            return ns.currentNavLatLng;
+        }
+        return null;
+    }
+
+    window.restoreMapSelection = function (target = null, options = {}) {
+        const { pan = false } = options || {};
+        const map = ns.map;
+        if (!map) return null;
+
+        const candidate = target || window.currentSelectedPoint;
+        if (!candidate) return null;
+
+        const targetKey = resolvePointKey(candidate);
+        let matchedLayer = null;
+
+        ns.markers.eachLayer((layer) => {
+            if (matchedLayer) return;
+            if (typeof layer.setStyle !== 'function') return;
+            const key = resolvePointKey(layer);
+            if (targetKey && key === targetKey) {
+                matchedLayer = layer;
+            }
+        });
+
+        if (!matchedLayer && targetKey) {
+            map.eachLayer((layer) => {
+                if (matchedLayer) return;
+                if (typeof layer.setStyle !== 'function') return;
+                const key = resolvePointKey(layer);
+                if (key === targetKey) {
+                    matchedLayer = layer;
+                }
+            });
+        }
+
+        // 若該點位在清查模式下被隱藏（interactive === false），不強制拉回選取
+        if (matchedLayer && matchedLayer.options && matchedLayer.options.interactive === false) {
+            setNavTextButtonVisible(false);
+            ns.navButtons.clearLayers();
+            return null;
+        }
+
+        if (matchedLayer) {
+            window.currentSelectedPoint = matchedLayer.feature || matchedLayer;
+            matchedLayer.setStyle({ weight: 4, color: '#ffff00' });
+        }
+
+        const latlng = resolveLatLng(candidate, matchedLayer);
+        if (!latlng) return matchedLayer;
+
+        const labelId = `label-${String(latlng.lat)}-${String(latlng.lng)}`.replace(/\./g, '_');
+        document.querySelectorAll('.marker-label span.label-active').forEach((el) => {
+            if (el.id !== labelId) el.classList.remove('label-active');
+        });
+        const targetSpan = document.getElementById(labelId);
+        if (targetSpan) {
+            targetSpan.classList.add('label-active');
+        }
+
+        const displayName = targetKey || matchedLayer?.feature?.properties?.name || '未命名';
+        renderNavMarkerOnly(latlng, displayName);
+
+        if (pan) {
+            try {
+                map.panTo(latlng, { animate: true, duration: 0.5 });
+            } catch (e) {
+                map.setView(latlng);
+            }
+        }
+
+        return matchedLayer;
+    };
+
+    window.syncSelectedPointLayer = function (map, options = {}) {
+        return window.restoreMapSelection(window.currentSelectedPoint, options);
     };
 
     // =========================================================================

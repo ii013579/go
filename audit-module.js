@@ -1,5 +1,5 @@
-/**
- * audit-module.js - 清查與修改覆蓋整合優化版 (v3.59 報表集中化與 Storage 同步版)
+﻿/**
+ * audit-module.js - 清查與修改覆蓋整合優化版 (v3.60 委派 map-logic 還原選取狀態版)
  */
 (function() {
     'use strict';
@@ -365,9 +365,6 @@
                                 color: isAuditedVisible ? "#ffffff" : "transparent"
                             });
                         }
-                        if (typeof layer.redraw === 'function') {
-                            layer.redraw();
-                        }
                     } else {
                         layer.options.interactive = true;
                         if (typeof layer.setStyle === 'function') {
@@ -380,9 +377,6 @@
                                 color: "#ffffff"
                             });
                         }
-                        if (typeof layer.redraw === 'function') {
-                            layer.redraw();
-                        }
                     }
                 });
             }
@@ -394,9 +388,13 @@
         window.addGeoJsonLayers = newAddGeoJsonLayers;
     })();
 
-    function syncSelectedPointLayer(map) {
+    function syncSelectedPointLayer(map, options = {}) {
         const currentSelected = window.currentSelectedPoint;
         if (!currentSelected || !map) return;
+
+        if (typeof window.restoreMapSelection === 'function') {
+            return window.restoreMapSelection(currentSelected, { pan: false, ...options });
+        }
 
         const selectedProps = currentSelected.feature?.properties || currentSelected.properties || {};
         const targetKey = getPointKey(selectedProps, '');
@@ -439,7 +437,7 @@
             window.addGeoJsonLayers(ns.allKmlFeatures);
         }
 
-        syncSelectedPointLayer(map);
+        syncSelectedPointLayer(map, { pan: false });
         syncAuditButtonVisibility();
         updateBottomBtnState();
 
@@ -1858,61 +1856,16 @@
         const note = record.note || record.remark || '';
         const photos = Array.isArray(record.photos) ? record.photos.filter(p => p && p.trim() !== '') : [];
 
-        window._auditDetailPhotoUrls = photos.slice();
-
-        window.openAuditPhotoLightbox = async function(photoIdx) {
-            const urlList = Array.isArray(window._auditDetailPhotoUrls) ? window._auditDetailPhotoUrls : [];
-            const targetUrl = urlList[photoIdx];
-            if (!targetUrl) return;
-
-            const safePointTitle = safeEscape(pointKey);
-            const photoNumber = Number(photoIdx) + 1;
-
-            await Swal.fire({
-                title: `${safePointTitle} - 照片 ${photoNumber}`,
-                html: `
-                    <div style="display:flex; justify-content:center; align-items:center; background:#0f172a; border-radius:8px; padding:8px; max-height:70vh; overflow:auto;">
-                        <img id="audit-lightbox-img" src="${safeEscape(targetUrl)}" alt="照片 ${photoNumber}" style="max-width:100%; max-height:66vh; width:auto; height:auto; object-fit:contain; border-radius:4px; display:block;">
-                    </div>`,
-                showConfirmButton: true,
-                confirmButtonText: '返回紀錄',
-                confirmButtonColor: '#34495e',
-                showCloseButton: true,
-                width: 'min(92vw, 720px)',
-                didOpen: (lightboxEl) => {
-                    if (typeof setPointAddBtnVisible === 'function') setPointAddBtnVisible(false);
-                    const imgEl = lightboxEl?.querySelector('#audit-lightbox-img');
-                    if (imgEl) {
-                        imgEl.onerror = () => {
-                            imgEl.style.display = 'none';
-                            const wrap = imgEl.parentElement;
-                            if (wrap && !wrap.querySelector('.audit-lightbox-err')) {
-                                const errDiv = document.createElement('div');
-                                errDiv.className = 'audit-lightbox-err';
-                                errDiv.style.cssText = 'color:#f8fafc; padding:24px 12px; font-size:14px;';
-                                errDiv.textContent = '照片載入失敗，請稍後再試';
-                                wrap.appendChild(errDiv);
-                            }
-                        };
-                    }
-                },
-                willClose: () => {
-                    window._auditDetailPhotoUrls = null;
-                    window.viewAuditDetailOnly(pointKey);
-                }
-            });
-        };
-
         let photoHtml = '';
         if (photos.length > 0) {
             photos.forEach((url, idx) => {
                 const safeUrl = safeEscape(url);
                 photoHtml += `
                     <div class="audit-photo-item-editor">
-                        <div class="audit-photo-box-editor readonly-clickable" onclick="window.openAuditPhotoLightbox(${idx})" title="點擊放大檢視照片">
+                        <div class="audit-photo-box-editor readonly-clickable" onclick="window.open('${safeUrl}', '_blank')" title="點擊檢視原圖">
                             <img src="${safeUrl}" class="audit-photo-preview-img">
                         </div>
-                        <div class="audit-photo-tag-editor" onclick="window.openAuditPhotoLightbox(${idx})" title="點擊放大檢視照片">
+                        <div class="audit-photo-tag-editor" onclick="window.open('${safeUrl}', '_blank')" title="點擊檢視原圖">
                             <span>🖼️</span> 檢視照片 ${idx + 1}
                         </div>
                     </div>`;
