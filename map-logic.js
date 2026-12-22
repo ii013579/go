@@ -1,4 +1,4 @@
-// map-logic.js v3.71 (抽出 ensureIntegratedStyles CSS、導航按鈕改 logo.ico + 導航、定位狀態改用 class)
+// map-logic.js v3.70 (導航按鈕下移一格+紫色底色、restoreMapSelection 同步 ns.selectedDot/ns.activeLabelSpan)
 
 (function () {
     'use strict';
@@ -46,7 +46,7 @@
             wrapper.className = 'nav-text-action-wrapper';
             wrapper.innerHTML = `
                 <button id="navTextActionBtn" type="button" class="nav-text-action-btn" aria-label="導航">
-                    <img src="logo.ico" alt="" class="nav-text-action-icon" aria-hidden="true" onerror="this.style.display='none'" />
+                    <img src="logo.ico" alt="" class="nav-text-action-icon" aria-hidden="true" />
                     <span>導航</span>
                 </button>
             `;
@@ -548,7 +548,6 @@
             this._isLocating = Boolean(isLocating);
             if (!this._button) return;
 
-            this._button.classList.toggle('is-locating', this._isLocating);
             this._button.style.backgroundColor = this._isLocating ? 'red' : '';
             this._button.style.color = this._isLocating ? 'white' : '';
         }
