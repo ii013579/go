@@ -499,7 +499,7 @@ body {
 /* ---------- 地標文字標籤（Marker label） ---------- */
 /* 基礎標記層級 */
 .marker-label {
-  z-index: 100 !important; 
+  z-index: 100 !important;
 }
 
 /* .marker-label span：標籤的預設樣式（陰影避免與地圖背景衝突） */
@@ -517,7 +517,7 @@ body {
   z-index: 500;
 }
 
-/* 高亮（點擊或搜尋結果） */
+/* 高亮（點擊或搜尋結果）：開放點擊以支援複製文字 */
 .marker-label span.label-active {
   color: #007bff;
   font-weight: bold;
@@ -529,11 +529,24 @@ body {
   z-index: 5000 !important;
   position: relative;
   transform: translateX(20px);
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
-/* 導航按鈕相關樣式 */
+/* 導航按鈕相關樣式（修正 50x50 容器內 40x40 圖示左上偏移問題） */
 .nav-button-icon {
-    z-index: 9999 !important;
+  z-index: 9999 !important;
+  background: transparent !important;
+  border: none !important;
+}
+.nav-button-content {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .nav-button-content img {
   width: 40px;
@@ -548,7 +561,7 @@ body {
 
 /* 自定義圓點圖標樣式（小點） */
 .custom-dot-icon {
-    display: none !important;
+  display: none !important;
 }
 
 /* ---------- 訊息框 / 模態框（Overlay） ---------- */
