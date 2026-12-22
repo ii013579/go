@@ -56,7 +56,7 @@
             .nav-text-action-wrapper {
                 position: fixed;
                 left: 50%;
-                bottom: 58px;
+                bottom: 112px;
                 transform: translateX(-50%);
                 display: none;
                 align-items: center;
@@ -77,18 +77,18 @@
                 padding: 9px 18px;
                 border: none;
                 border-radius: 8px;
-                background: #7e22ce;
+                background: #FF00FF;
                 color: #ffffff;
                 font-size: 15px;
                 font-weight: 700;
                 letter-spacing: 0.04em;
-                box-shadow: 0 3px 10px rgba(126, 34, 206, 0.35);
+                box-shadow: 0 3px 10px rgba(255, 0, 255, 0.35);
                 cursor: pointer;
                 transition: transform 0.12s ease, background-color 0.12s ease;
             }
             .nav-text-action-btn:active {
                 transform: scale(0.97);
-                background: #6b21a8;
+                background: #d900d9;
             }
             .nav-text-action-dot {
                 width: 8px;
