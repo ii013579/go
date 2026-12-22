@@ -495,12 +495,16 @@
                 // 自動定位不會觸發 setView/zoomend，首次拿到座標完成後主動補一次地圖互動刷新
                 this._hasRefreshedAfterAutoLocate = true;
                 setTimeout(() => {
+                    // 若使用者已經選取點位並顯示導航，就不刷新以免取消選取狀態
+                    if (window.currentSelectedPoint || ns.currentNavLatLng) {
+                        return;
+                    }
                     if (typeof window.forceMapRefresh === 'function') {
                         window.forceMapRefresh(false);
                     }
                 }, 100);
             }
-
+            
             this._updateLocation(latlng, accuracy);
         },
 
