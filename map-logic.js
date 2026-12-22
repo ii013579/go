@@ -1,4 +1,4 @@
-// map-logic.js v3.69 (整合 window.restoreMapSelection、導航文字按鈕、高亮文字點擊複製、v3.67 定位與互動修正)
+// map-logic.js v3.70 (導航按鈕下移一格+紫色底色、restoreMapSelection 同步 ns.selectedDot/ns.activeLabelSpan)
 
 (function () {
     'use strict';
@@ -56,7 +56,7 @@
             .nav-text-action-wrapper {
                 position: fixed;
                 left: 50%;
-                bottom: 112px;
+                bottom: 58px;
                 transform: translateX(-50%);
                 display: none;
                 align-items: center;
@@ -77,18 +77,18 @@
                 padding: 9px 18px;
                 border: none;
                 border-radius: 8px;
-                background: #e53935;
+                background: #7e22ce;
                 color: #ffffff;
                 font-size: 15px;
                 font-weight: 700;
                 letter-spacing: 0.04em;
-                box-shadow: 0 3px 10px rgba(229, 57, 53, 0.35);
+                box-shadow: 0 3px 10px rgba(126, 34, 206, 0.35);
                 cursor: pointer;
                 transition: transform 0.12s ease, background-color 0.12s ease;
             }
             .nav-text-action-btn:active {
                 transform: scale(0.97);
-                background: #c62828;
+                background: #6b21a8;
             }
             .nav-text-action-dot {
                 width: 8px;
@@ -709,7 +709,7 @@
 
         const canvasRenderer = L.canvas({ padding: 0.1 });
 
-       // 改掛在 ns 上，讓 restoreMapSelection 也能同步追蹤，避免黃圈殘留
+        // 單點追蹤狀態（掛在 ns 上，讓 restoreMapSelection 也能同步避免黃圈殘留）
         ns.selectedDot = null;
         ns.activeLabelSpan = null;
 
@@ -991,7 +991,7 @@
             matchedLayer.setStyle({ weight: 4, color: '#ffff00' });
             ns.selectedDot = matchedLayer;
         }
-        
+
         const latlng = resolveLatLng(candidate, matchedLayer);
         if (!latlng) return matchedLayer;
 
@@ -999,7 +999,6 @@
         document.querySelectorAll('.marker-label span.label-active').forEach((el) => {
             if (el.id !== labelId) el.classList.remove('label-active');
         });
-        
         const targetSpan = document.getElementById(labelId);
         if (targetSpan) {
             targetSpan.classList.add('label-active');
