@@ -91,10 +91,12 @@
                 background: #d900d9;
             }
             .nav-text-action-dot {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                background: #ffffff;
+                display: none;
+            }
+            .nav-text-action-icon {
+                width: 18px;
+                height: 18px;
+                object-fit: contain;
                 flex-shrink: 0;
             }
         `;
@@ -109,7 +111,7 @@
             wrapper.className = 'nav-text-action-wrapper';
             wrapper.innerHTML = `
                 <button id="navTextActionBtn" type="button" class="nav-text-action-btn" aria-label="導航">
-                    <span class="nav-text-action-dot" aria-hidden="true"></span>
+                    <img src="logo.ico" alt="" class="nav-text-action-icon" aria-hidden="true" />
                     <span>導航</span>
                 </button>
             `;
