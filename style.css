@@ -1,25 +1,73 @@
 /* ==========================================================================
-   全域樣式與變數（中文註記）
-   - 本檔已整合重複規則、修正語法錯誤（例如 !important 放置位置）
-   - 註解均為中文，段落以用途分類，盡量保留原始設計與行為
+   全域樣式與變數（優化整合版）
+   - 集中管理 :root 色彩、層級與字型變數
+   - 修正手機版 Leaflet 控制層 z-index 與 position 衝突
+   - 修正 flex 下 #map 縮放、表單寬度、彈窗按鈕群組與圖層選單展開排版
+   - 整合導航文字按鈕（#FF00FF、bottom: 112px、logo.ico）與定位 .is-locating
    ========================================================================== */
 
-/* ---------- 全局與本佈局 (修正版) ---------- */
+:root {
+  /* 字型 */
+  --font-main: 'Inter', 'Noto Sans TC', 'PingFang TC', sans-serif;
+
+  /* 色彩變數 */
+  --color-bg: #f0f2f5;
+  --color-surface: #ffffff;
+  --color-text: #333333;
+  --color-muted: #555555;
+  --color-border: #dcdcdc;
+  --color-primary: #2193b0;
+  --color-primary-light: #6dd5ed;
+  --color-blue: #007bff;
+  --color-blue-hover: #0056b3;
+  --color-blue-focus: #4a90e2;
+  --color-green: #28a745;
+  --color-red: #dc3545;
+  --color-red-hover: #a71d2a;
+  --color-red-alert: #e53935;
+  --color-orange: #fd7e14;
+  --color-teal: #17a2b8;
+  --color-teal-hover: #138496;
+  --color-magenta: #FF00FF;
+  --color-magenta-active: #d900d9;
+
+  /* 圓角與陰影 */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.18);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.12);
+  --shadow-lg: 0 8px 25px rgba(0, 0, 0, 0.3);
+
+  /* z-index 層級規範 */
+  --z-overlay-pane: 500;
+  --z-marker-pane: 600;
+  --z-controls: 900;
+  --z-header: 1000;
+  --z-header-top: 1001;
+  --z-edit-btn: 1003;
+  --z-nav-text-btn: 1005;
+  --z-layer-ctrl: 1200;
+  --z-search-results: 2000;
+  --z-modal: 3000;
+  --z-label-active: 5000;
+  --z-nav-icon: 9999;
+}
+
+/* ---------- 全局與本佈局 ---------- */
 html, body {
   margin: 0;
   padding: 0;
-  height: 100% !important;
-  height: 100dvh !important; /* 優先使用動態視高，防止手機選單拉扯 */
-  font-family: 'Inter', sans-serif;
-  color: #333;
-  background-color: #f0f2f5;
-  overflow: hidden !important; /* 鎖定全頁滾動條 */
+  height: 100dvh;
+  font-family: var(--font-main);
+  color: var(--color-text);
+  background-color: var(--color-bg);
+  overflow: hidden;
 }
 
 body {
   display: flex;
   flex-direction: column;
-  height: 100% !important;
 }
 
 /* ---------- 第一行：標題列（藍底：Logo + 資料庫下拉 + 圖釘 + 窄編輯鈕） ---------- */
@@ -33,14 +81,14 @@ body {
   height: 44px;
   font-size: 14px;
   font-weight: 600;
-  background: linear-gradient(135deg, #6dd5ed, #2193b0);
+  background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary));
   color: #fff;
-  box-shadow: 0 3px 6px rgba(0,0,0,0.14);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.14);
   border-bottom-left-radius: 10px;
   border-bottom-right-radius: 10px;
   position: relative;
   box-sizing: border-box;
-  z-index: 1001;
+  z-index: var(--z-header-top);
 }
 
 #title .header-logo {
@@ -60,7 +108,6 @@ body {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
 }
 
-/* 藍底中間區塊：資料庫下拉 + 圖釘 */
 #headerDbGroup {
   display: flex;
   align-items: center;
@@ -69,32 +116,30 @@ body {
   min-width: 0;
 }
 
-/* ---------- 編輯按鈕（左右寬度縮小） ---------- */
+/* ---------- 編輯按鈕 ---------- */
 #editButton {
   position: static;
-  transform: none;
   background-color: #f0f0f0;
-  color: #333;
+  color: var(--color-text);
   padding: 2px 8px;
-  min-width: auto;
   width: 40px;
   height: 34px;
   line-height: 1;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 0.25s, transform 0.2s, box-shadow 0.2s;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.18);
-  z-index: 1003;
+  box-shadow: var(--shadow-sm);
+  z-index: var(--z-edit-btn);
 }
 
 #editButton:hover {
   background-color: #e0e0e0;
   transform: scale(1.03);
-  box-shadow: 0 3px 6px rgba(0,0,0,0.22);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.22);
 }
 
 /* ---------- 圖釘（Pin）按鈕 ---------- */
@@ -104,14 +149,14 @@ body {
   height: 34px;
   padding: 0;
   border: none;
-  border-radius: 6px;
-  background-color: #ffffff;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
   display: flex;
   justify-content: center;
   align-items: center;
   cursor: pointer;
   transition: background-color 0.3s, transform 0.2s, box-shadow 0.2s;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   box-sizing: border-box;
   flex-shrink: 0;
 }
@@ -125,7 +170,7 @@ body {
 }
 
 #pinButton.clicked {
-  background-color: #e53935;
+  background-color: var(--color-red-alert);
   color: #fff;
 }
 
@@ -142,37 +187,55 @@ body {
 
 /* ---------- 認證（Auth）面板 ---------- */
 #authSection {
-  background: #fff;
+  background: var(--color-surface);
   padding: 15px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  box-shadow: var(--shadow-md);
   border-bottom: 1px solid #eee;
-  display: none; /* 預設隱藏，由 JS 控制顯示/隱藏 */
+  display: none;
   flex-direction: column;
   gap: 15px;
   position: relative;
-  z-index: 1001; /* 確保在 controls 之上 */
+  z-index: var(--z-header-top);
 }
-#authSection h3 { margin: 0; font-size: 22px; color: #333; text-align: center; }
+
+#authSection h3 {
+  margin: 0;
+  font-size: 22px;
+  color: var(--color-text);
+  text-align: center;
+}
+
 #authSection input {
   padding: 10px 12px;
   font-size: 16px;
-  border-radius: 8px;
-  border: 1px solid #dcdcdc;
-  width: calc(100% - 24px);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  width: 100%;
   box-sizing: border-box;
 }
-#loginForm, #loggedInDashboard { display: flex; flex-direction: column; gap: 10px; }
-#loggedInDashboard { text-align: center; }
+
+#loginForm,
+#loggedInDashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#loggedInDashboard {
+  text-align: center;
+}
+
 #userEmailDisplay {
   font-size: 18px;
   font-weight: 600;
-  color: #2193b0;
+  color: var(--color-primary);
   margin-bottom: 5px;
   text-align: center;
 }
 
-/* KML / 管理區塊內部結構 */
-#kmlControlsDashboard, #registrationSettingsSection, #userManagementSection {
+#kmlControlsDashboard,
+#registrationSettingsSection,
+#userManagementSection {
   border-top: 1px solid #eee;
   padding-top: 10px;
   margin-top: 10px;
@@ -181,29 +244,32 @@ body {
   gap: 10px;
 }
 
-/* 上傳與刪除佈局 */
-#uploadKmlSectionDashboard, #deleteKmlSectionDashboard {
+#uploadKmlSectionDashboard,
+#deleteKmlSectionDashboard {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: 8px;
 }
-#uploadKmlSectionDashboard label, #deleteKmlSectionDashboard label {
+
+#uploadKmlSectionDashboard label,
+#deleteKmlSectionDashboard label {
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;
 }
+
 #selectedKmlFileNameDashboard {
   flex-grow: 1;
   font-size: 14px;
-  color: #555;
+  color: var(--color-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  border: 1px solid #dcdcdc;
+  border: 1px solid var(--color-border);
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background-color: #f9f9f9;
   transition: border-color 0.3s, box-shadow 0.3s;
   box-sizing: border-box;
@@ -212,20 +278,30 @@ body {
   align-items: center;
   cursor: pointer;
 }
+
 #selectedKmlFileNameDashboard:hover {
-  border-color: #4a90e2;
+  border-color: var(--color-blue-focus);
   box-shadow: 0 0 0 3px rgba(74, 144, 226, 0.1);
 }
-#uploadKmlSubmitBtnDashboard, #deleteSelectedKmlBtn { width: 80px; flex-shrink: 0; }
 
-/* 註冊碼顯示群組（彈性排列） */
+#uploadKmlSubmitBtnDashboard,
+#deleteSelectedKmlBtn {
+  width: 80px;
+  flex-shrink: 0;
+}
+
 .registration-code-display-group {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: nowrap;
 }
-.registration-code-display-group button { flex-shrink: 0; width: auto; }
+
+.registration-code-display-group button {
+  flex-shrink: 0;
+  width: auto;
+}
+
 .registration-code-content-wrapper {
   display: flex;
   flex-grow: 1;
@@ -236,6 +312,7 @@ body {
   border-radius: 5px;
   overflow: hidden;
 }
+
 #registrationCodeDisplay {
   word-break: break-all;
   text-align: center;
@@ -245,9 +322,10 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 #registrationCodeCountdown {
   font-weight: bold;
-  color: #007bff;
+  color: var(--color-blue);
   white-space: nowrap;
   min-width: 80px;
   text-align: right;
@@ -257,17 +335,16 @@ body {
 /* ---------- 第二行：控制面板（搜尋地點緊湊列） ---------- */
 #controls {
   padding: 5px 8px;
-  background: #fff;
-  box-shadow: 0 3px 8px rgba(0,0,0,0.08);
+  background: var(--color-surface);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08);
   display: flex;
   flex-direction: column;
   gap: 5px;
   position: relative;
-  z-index: 1000;
+  z-index: var(--z-header);
   box-sizing: border-box;
 }
 
-/* KML 控制項（預設由 JS 控制顯示） */
 #kmlControls {
   display: flex;
   flex-direction: column;
@@ -275,61 +352,66 @@ body {
 }
 
 /* ---------- 統一輸入框樣式 ---------- */
-#kmlInput, #searchBox, #kmlLayerSelect, #kmlLayerSelectDashboard,
-#registrationCodeInput, #nicknameInput {
+#kmlInput,
+#searchBox,
+#kmlLayerSelect,
+#kmlLayerSelectDashboard,
+#registrationCodeInput,
+#nicknameInput {
   padding: 4px 8px;
   font-size: 13px;
-  border-radius: 6px;
-  border: 1px solid #dcdcdc;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
   transition: border-color 0.3s, box-shadow 0.3s;
   width: 100%;
   box-sizing: border-box;
 }
 
-/* 藍底內的資料庫下拉選單 */
 #title #kmlLayerSelect {
   flex: 1 1 auto;
   min-width: 0;
-  width: 100%;
   height: 34px;
   padding: 2px 8px;
   font-size: 14px;
   color: #222;
-  background-color: #fff;
-  border-radius: 6px;
-  border: 1px solid rgba(255,255,255,0.6);
+  background-color: var(--color-surface);
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.6);
 }
 
-#kmlInput:focus, #searchBox:focus, #kmlLayerSelect:focus, #kmlLayerSelectDashboard:focus,
-#registrationCodeInput:focus, #nicknameInput:focus {
-  border-color: #4a90e2;
+#kmlInput:focus,
+#searchBox:focus,
+#kmlLayerSelect:focus,
+#kmlLayerSelectDashboard:focus,
+#registrationCodeInput:focus,
+#nicknameInput:focus {
+  border-color: var(--color-blue-focus);
   box-shadow: 0 0 0 3px rgba(74, 144, 226, 0.2);
   outline: none;
 }
 
-/* ---------- 搜尋容器與搜尋結果（下拉） ---------- */
+/* ---------- 搜尋容器與搜尋結果 ---------- */
 #searchContainer {
   display: flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid #dcdcdc;
-  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   padding: 0 8px;
-  background-color: #fff;
-  box-shadow: inset 0 1px 3px rgba(0,0,0,0.05);
-  position: relative; /* 父容器用作絕對定位基準 */
-  z-index: 1000;
+  background-color: var(--color-surface);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.05);
+  position: relative;
+  z-index: var(--z-header);
   box-sizing: border-box;
   transition: border-radius 0.2s ease-in-out, border-bottom-color 0.2s ease-in-out;
 }
-/* 搜尋啟用時，底部圓角與底邊調整：與結果框無縫連接 */
+
 #searchContainer.search-active {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
   border-bottom-color: transparent;
 }
 
-/* Material Symbols 圖標設定 */
 .material-symbols-outlined {
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
   font-size: 20px;
@@ -338,7 +420,6 @@ body {
   vertical-align: middle;
 }
 
-/* 搜尋框本體 */
 #searchBox {
   flex-grow: 1;
   padding: 4px 0;
@@ -350,7 +431,6 @@ body {
   font-size: 15px;
 }
 
-/* 搜尋結果彈出框：grid 佈局（預設三欄） */
 #searchResults {
   position: absolute;
   top: 100%;
@@ -361,59 +441,54 @@ body {
   overflow-y: auto;
   border: 1px solid #ddd;
   border-top: none;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-  border-bottom-left-radius: 8px;
-  border-bottom-right-radius: 8px;
-  box-shadow: 0 6px 16px rgba(0,0,0,0.18);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
   font-size: 15px;
-  display: none; /* 由 JS 控制顯示 */
-  z-index: 2000 !important;
+  display: none;
+  z-index: var(--z-search-results);
   gap: 8px;
   padding: 10px;
   box-sizing: border-box;
 }
 
-/* result-item：每一項的樣式（避免換行、可橫向滾動） */
 .result-item {
   padding: 10px 12px;
   border: 1px solid #e0e0e0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: #fdfdfd;
   cursor: pointer;
   user-select: none;
   text-align: center;
   font-weight: 500;
-
-  white-space: nowrap;         /* 不換行 */
-  overflow-x: auto;            /* 橫向可捲動 */
-  overflow-y: hidden;          /* 不讓它上下溢出 */
-  text-overflow: unset;        /* 移除 ... 處理 */
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
-
   transition: background-color 0.2s, transform 0.2s;
 }
+
 .result-item:hover {
   background-color: #e6f0ff;
   transform: translateY(-2px);
 }
+
 .result-item::-webkit-scrollbar { height: 4px; }
 .result-item::-webkit-scrollbar-thumb { background: #ccc; border-radius: 2px; }
 
-/* 搜尋結果欄位切換：3欄或2欄（由 JS 加 class 控制） */
 #searchResults.columns-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #searchResults.columns-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 
-/* ---------- 地圖容器完整設定 ---------- */
+/* ---------- 地圖容器 ---------- */
 #map {
-  flex-grow: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
   width: 100%;
-  height: 100%;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  margin: 0 !important; /* 修正：將外距歸零，消除地圖外框外的空白區域 */
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-  outline: none !important;
+  margin: 0;
+  box-shadow: var(--shadow-md);
+  outline: none;
 }
 
 #map:focus,
@@ -423,12 +498,15 @@ body {
 #map.leaflet-container:active,
 .leaflet-container:focus,
 .leaflet-container:active {
-  outline: none !important;
-  box-shadow: none !important;
+  outline: none;
+  box-shadow: none;
 }
 
-/* ---------- Leaflet 控制項（位置/樣式微調） ---------- */
-/* 左上控制列堆疊（縮放/定位按鈕等） */
+/* ---------- Leaflet 控制項 ---------- */
+.leaflet-control-container {
+  z-index: var(--z-controls);
+}
+
 .leaflet-control-container .leaflet-top.leaflet-left {
   display: flex;
   flex-direction: column;
@@ -436,20 +514,21 @@ body {
   gap: 8px;
   left: 15px;
   top: 15px;
-  z-index: 900 !important; /* 確保在搜尋結果之下 */
+  z-index: var(--z-controls);
 }
+
+.leaflet-pane.leaflet-overlay-pane { z-index: var(--z-overlay-pane); }
+.leaflet-pane.leaflet-marker-pane { z-index: var(--z-marker-pane); }
 
 /* 自定義定位按鈕（Locate me） */
 .leaflet-control-locate-me {
   position: relative;
-  z-index: 500 !important;
-  background-color: #fff;
+  z-index: var(--z-controls);
+  background-color: var(--color-surface);
   border-radius: 4px;
-  box-shadow: 0 1px 5px rgba(0,0,0,0.65);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
   padding: 0;
   cursor: pointer;
-  text-align: center;
-  line-height: 28px;
   width: 30px;
   height: 30px;
   display: flex;
@@ -457,36 +536,51 @@ body {
   align-items: center;
   transition: background-color 0.2s, box-shadow 0.2s;
 }
+
 .leaflet-control-locate-me:hover {
   background-color: #f4f4f4;
-  box-shadow: 0 1px 5px rgba(0,0,0,0.8);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
 }
+
 .leaflet-control-locate-me a {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 100%;
   text-decoration: none;
-  color: #333;
+  color: var(--color-text);
   font-size: 20px;
+}
+
+.leaflet-control-locate-me a.is-locating {
+  background-color: var(--color-red-alert);
+  color: #ffffff;
 }
 
 /* layers 控制按鈕 */
 .leaflet-control-layers {
   position: relative;
-  z-index: 1200;
+  z-index: var(--z-layer-ctrl);
   width: 30px;
   height: 30px;
-  background-color: #fff;
+  background-color: var(--color-surface);
   border-radius: 4px;
-  box-shadow: 0 1px 5px rgba(0,0,0,0.65);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
   display: flex;
   justify-content: center;
   align-items: center;
   cursor: pointer;
 }
-.leaflet-control-layers-expanded { width: auto !important; height: auto !important; }
 
-/* attribution（版權說明）風格 */
+.leaflet-control-layers-expanded {
+  display: block;
+  width: auto;
+  height: auto;
+  padding: 6px 10px;
+}
+
+/* attribution */
 .leaflet-control-attribution {
   position: relative;
   margin: 0 5px 5px 0;
@@ -497,18 +591,16 @@ body {
 }
 
 /* ---------- 地標文字標籤（Marker label） ---------- */
-/* 基礎標記層級 */
 .marker-label {
-  z-index: 100 !important;
+  z-index: 100;
 }
 
-/* .marker-label span：標籤的預設樣式（陰影避免與地圖背景衝突） */
 .marker-label span {
   display: inline-block;
   transform: translate(10px, -6px);
   font-size: 13px;
   font-weight: bold;
-  color: #333;
+  color: var(--color-text);
   white-space: nowrap;
   pointer-events: none;
   position: relative;
@@ -519,14 +611,14 @@ body {
 
 /* 高亮（點擊或搜尋結果）：開放點擊以支援複製文字 */
 .marker-label span.label-active {
-  color: #007bff;
+  color: var(--color-blue);
   font-weight: bold;
   font-size: 18px;
-  background: #fff;
+  background: var(--color-surface);
   padding: 3px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   box-shadow: 0 0 3px rgba(0, 0, 0, 0.2);
-  z-index: 5000 !important;
+  z-index: var(--z-label-active);
   position: relative;
   transform: translateX(20px);
   pointer-events: auto;
@@ -535,12 +627,13 @@ body {
   -webkit-user-select: text;
 }
 
-/* 導航按鈕相關樣式（修正 50x50 容器內 40x40 圖示左上偏移與全域 img 撐爆） */
+/* ---------- 地圖上點位導航圖示（防撐爆） ---------- */
 .nav-button-icon {
-  z-index: 9999 !important;
-  background: transparent !important;
-  border: none !important;
+  z-index: var(--z-nav-icon);
+  background: transparent;
+  border: none;
 }
+
 .nav-button-content {
   width: 50px;
   height: 50px;
@@ -549,21 +642,21 @@ body {
   justify-content: center;
   overflow: hidden;
 }
+
 .nav-button-content img {
-  width: 40px !important;
-  height: 40px !important;
-  max-width: 40px !important;
-  max-height: 40px !important;
+  width: 40px;
+  height: 40px;
+  max-width: 40px;
+  max-height: 40px;
   object-fit: contain;
   cursor: pointer;
   display: block;
   border-radius: 50%;
   background-color: rgba(255, 255, 255, 0.9);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-  z-index: 5000 !important;
 }
 
-/* 下方浮動「導航」文字按鈕（洋紅底色 + logo.ico 圖示） */
+/* ---------- 下方浮動「導航」文字按鈕（洋紅底色 + logo.ico 圖示） ---------- */
 .nav-text-action-wrapper {
   position: fixed;
   left: 50%;
@@ -572,12 +665,14 @@ body {
   display: none;
   align-items: center;
   justify-content: center;
-  z-index: 1005;
+  z-index: var(--z-nav-text-btn);
   pointer-events: none;
 }
+
 .nav-text-action-wrapper.visible {
   display: flex;
 }
+
 .nav-text-action-btn {
   pointer-events: auto;
   display: inline-flex;
@@ -587,8 +682,8 @@ body {
   min-width: 118px;
   padding: 9px 18px;
   border: none;
-  border-radius: 8px;
-  background: #FF00FF;
+  border-radius: var(--radius-md);
+  background: var(--color-magenta);
   color: #ffffff;
   font-size: 15px;
   font-weight: 700;
@@ -597,119 +692,143 @@ body {
   cursor: pointer;
   transition: transform 0.12s ease, background-color 0.12s ease;
 }
+
 .nav-text-action-btn:active {
   transform: scale(0.97);
-  background: #d900d9;
+  background: var(--color-magenta-active);
 }
+
 .nav-text-action-icon {
-  width: 18px !important;
-  height: 18px !important;
-  max-width: 18px !important;
-  max-height: 18px !important;
+  width: 18px;
+  height: 18px;
+  max-width: 18px;
+  max-height: 18px;
   object-fit: contain;
   flex-shrink: 0;
 }
 
-/* 定位按鈕定位中狀態（搭配 map-logic _setLocatingState 的 .is-locating） */
-.leaflet-control-locate-me a.is-locating {
-  background-color: #e53935 !important;
-  color: #ffffff !important;
-}
-
-/* 自定義圓點圖標樣式（小點） */
+/* 自定義圓點圖標樣式（隱藏） */
 .custom-dot-icon {
-  display: none !important;
+  display: none;
 }
 
 /* ---------- 訊息框 / 模態框（Overlay） ---------- */
-.message-box-overlay, .registration-modal-overlay, .confirmation-modal-overlay {
+.message-box-overlay,
+.registration-modal-overlay,
+.confirmation-modal-overlay {
   position: fixed;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
-  background: rgba(0,0,0,0.5);
+  background: rgba(0, 0, 0, 0.5);
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 2000;
+  z-index: var(--z-modal);
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.3s ease, visibility 0.3s ease;
 }
-.message-box-overlay.visible, .registration-modal-overlay.visible, .confirmation-modal-overlay.visible {
+
+.message-box-overlay.visible,
+.registration-modal-overlay.visible,
+.confirmation-modal-overlay.visible {
   opacity: 1;
   visibility: visible;
 }
-.message-box-content, .registration-modal-content, .confirmation-modal-content {
-  background: #fff;
+
+.message-box-content,
+.registration-modal-content,
+.confirmation-modal-content {
+  background: var(--color-surface);
   padding: 30px;
-  border-radius: 12px;
-  box-shadow: 0 8px 25px rgba(0,0,0,0.3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   text-align: center;
   max-width: 400px;
   width: 90%;
   transform: translateY(-20px);
   transition: transform 0.3s ease;
 }
+
 .message-box-overlay.visible .message-box-content,
 .registration-modal-overlay.visible .registration-modal-content,
 .confirmation-modal-overlay.visible .confirmation-modal-content {
   transform: translateY(0);
 }
-.message-box-content h3, .registration-modal-content h3, .confirmation-modal-content h3 {
+
+.message-box-content h3,
+.registration-modal-content h3,
+.confirmation-modal-content h3 {
   margin-top: 0;
-  color: #333;
+  color: var(--color-text);
   font-size: 22px;
   margin-bottom: 15px;
 }
-.message-box-content p, .registration-modal-content p, .confirmation-modal-content p {
-  color: #555;
+
+.message-box-content p,
+.registration-modal-content p,
+.confirmation-modal-content p {
+  color: var(--color-muted);
   font-size: 16px;
   line-height: 1.6;
   margin-bottom: 25px;
 }
-.message-box-content button, .registration-modal-content button, .confirmation-modal-content button {
-  background-color: #4a90e2;
+
+.message-box-content button,
+.registration-modal-content button,
+.confirmation-modal-content button {
+  background-color: var(--color-blue-focus);
   color: #fff;
   border: none;
   padding: 12px 25px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 16px;
   font-weight: 600;
   transition: background-color 0.2s, transform 0.2s;
 }
-.message-box-content button:hover, .registration-modal-content button:hover, .confirmation-modal-content button:hover {
+
+.message-box-content button:hover,
+.registration-modal-content button:hover,
+.confirmation-modal-content button:hover {
   background-color: #357ABD;
   transform: translateY(-1px);
 }
+
 .registration-modal-content input[type="text"] {
   padding: 10px 12px;
   font-size: 15px;
-  border-radius: 8px;
-  border: 1px solid #dcdcdc;
-  width: calc(100% - 24px);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  width: 100%;
   box-sizing: border-box;
   margin-bottom: 15px;
 }
-.registration-modal-content .button-group, .confirmation-modal-content .button-group {
+
+.registration-modal-content .button-group,
+.confirmation-modal-content .button-group {
   display: flex;
   justify-content: center;
   gap: 15px;
 }
-.confirmation-modal-content .action-buttons {
-  flex: 1;
-  max-width: 120px;
+
+.registration-modal-content .button-group .action-buttons,
+.confirmation-modal-content .button-group .action-buttons {
+  flex: 1 1 0;
+  width: auto;
+  max-width: 140px;
 }
 
 /* ---------- 通用按鈕樣式 ---------- */
-.action-buttons, .admin-option-button {
-  background-color: #28a745;
+.action-buttons,
+.admin-option-button {
+  background-color: var(--color-green);
   color: #fff;
   border: none;
   padding: 10px 20px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 15px;
   font-weight: 600;
@@ -717,27 +836,36 @@ body {
   width: 100%;
   box-sizing: border-box;
 }
-.action-buttons:hover, .admin-option-button:hover { transform: translateY(-1px); }
-.action-buttons:disabled, .admin-option-button:disabled {
+
+.action-buttons:hover,
+.admin-option-button:hover {
+  transform: translateY(-1px);
+}
+
+.action-buttons:disabled,
+.admin-option-button:disabled {
   background-color: #cccccc;
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
 }
 
-/* 特定按鈕顏色（Google、上傳、刪除、清查） */
-.action-buttons.google-btn { background-color: #4285F4; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.action-buttons.google-btn {
+  background-color: #4285F4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
 .action-buttons.google-btn img { width: 20px; height: 20px; }
-.action-buttons.upload-btn { background-color: #007bff; }
-.action-buttons.delete-btn { background-color: #dc3545; }
-.action-buttons.audit-btn { background-color: #fd7e14; }
+.action-buttons.upload-btn { background-color: var(--color-blue); }
+.action-buttons.delete-btn { background-color: var(--color-red); }
+.action-buttons.audit-btn { background-color: var(--color-orange); }
 
-/* Dashboard 內部按鈕風格 */
-.admin-option-button.upload-kml-dashboard-btn { background-color: #007bff; }
-.admin-option-button.delete-kml-dashboard-btn { background-color: #dc3545; }
-.admin-option-button.add-user-dashboard-btn { background-color: #17a2b8; }
-.admin-option-button.add-user-dashboard-btn:hover { background-color: #138496; }
-
+.admin-option-button.upload-kml-dashboard-btn { background-color: var(--color-blue); }
+.admin-option-button.delete-kml-dashboard-btn { background-color: var(--color-red); }
+.admin-option-button.add-user-dashboard-btn { background-color: var(--color-teal); }
+.admin-option-button.add-user-dashboard-btn:hover { background-color: var(--color-teal-hover); }
 
 /* ---------- 新增使用者區塊 ---------- */
 #addUserSection {
@@ -748,10 +876,17 @@ body {
   flex-direction: column;
   gap: 10px;
 }
-#addUserSection h4 { margin-top: 0; margin-bottom: 5px; font-size: 18px; color: #555; }
+
+#addUserSection h4 {
+  margin-top: 0;
+  margin-bottom: 5px;
+  font-size: 18px;
+  color: var(--color-muted);
+}
 
 /* ---------- 使用者列表（表格式） ---------- */
 #userList { font-size: 14px; }
+
 .user-list-header {
   display: grid;
   grid-template-columns: 2fr 1.5fr 1.5fr 2fr;
@@ -762,7 +897,13 @@ body {
   font-weight: bold;
   font-size: 15px;
 }
-.header-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; }
+
+.header-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 6px;
+}
 
 .user-card {
   display: grid;
@@ -773,49 +914,65 @@ body {
   background-color: #fdfdfd;
   font-size: 14px;
 }
-.user-email, .user-nickname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* 角色欄位（select + label） */
-.user-role-controls { display: flex; align-items: center; gap: 6px; }
+.user-email,
+.user-nickname {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-role-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .user-role-select {
   padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid #dcdcdc;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
   font-size: 14px;
   flex: 1;
   min-width: 80px;
 }
 
-/* 操作按鈕區塊 */
-.user-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: nowrap; }
-.user-actions .change-role-btn, .user-actions .delete-user-btn {
+.user-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+.user-actions .change-role-btn,
+.user-actions .delete-user-btn {
   width: 40px;
   flex-shrink: 0;
   padding: 6px 10px;
   font-size: 14px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.2s, transform 0.2s;
 }
-.user-actions .change-role-btn { background-color: #007bff; color: #fff; }
-.user-actions .change-role-btn:hover { background-color: #0056b3; transform: translateY(-1px); }
+
+.user-actions .change-role-btn { background-color: var(--color-blue); color: #fff; }
+.user-actions .change-role-btn:hover { background-color: var(--color-blue-hover); transform: translateY(-1px); }
 .user-actions .change-role-btn:disabled { background-color: #cccccc; cursor: not-allowed; transform: none; }
 
-.user-actions .delete-user-btn { background-color: #dc3545; color: #fff; }
-.user-actions .delete-user-btn:hover { background-color: #a71d2a; }
+.user-actions .delete-user-btn { background-color: var(--color-red); color: #fff; }
+.user-actions .delete-user-btn:hover { background-color: var(--color-red-hover); }
 
-/* 若另有更寬的列樣式可覆蓋 */
-.user-card-row-2 .delete-user-btn { width: 80px; flex-shrink: 0; }
-
-/* 排序箭頭（標題列） */
 .user-list-header .sortable { cursor: pointer; position: relative; }
 .user-list-header .sortable.sort-asc::after { content: ' ▲'; font-size: 0.8em; position: absolute; right: 4px; }
 .user-list-header .sortable.sort-desc::after { content: ' ▼'; font-size: 0.8em; position: absolute; right: 4px; }
 
-/* 註冊碼模態計時樣式 */
-#registrationModalMessage.countdown { font-size: 16px; font-weight: bold; color: #007bff; }
+#registrationModalMessage.countdown {
+  font-size: 16px;
+  font-weight: bold;
+  color: var(--color-blue);
+}
 
 /* ---------- 使用者位置點（脈衝動畫） ---------- */
 .user-location-dot {
@@ -824,59 +981,48 @@ body {
   border-radius: 50%;
   width: 16px;
   height: 16px;
-  box-shadow: 0 0 0 3px rgba(26,115,232,0.4);
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.4);
   animation: pulse 1.5s infinite ease-out;
   will-change: box-shadow;
 }
+
 @keyframes pulse {
-  0% { box-shadow: 0 0 0 0 rgba(26,115,232,0.4); }
-  70% { box-shadow: 0 0 0 10px rgba(26,115,232,0); }
-  100% { box-shadow: 0 0 0 0 rgba(26,115,232,0); }
+  0% { box-shadow: 0 0 0 0 rgba(26, 115, 232, 0.4); }
+  70% { box-shadow: 0 0 0 10px rgba(26, 115, 232, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(26, 115, 232, 0); }
 }
 
 /* ---------- 響應式優化（小螢幕） ---------- */
 @media (max-width: 768px) {
-  /* 減少陰影與動畫以節省效能 */
-  *:not(.user-location-dot),
-  *:not(.user-location-dot)::before,
-  *:not(.user-location-dot)::after {
-    box-shadow: none !important;
-    transition: none !important;
+  .user-card,
+  .action-buttons,
+  .message-box-content,
+  .registration-modal-content,
+  .confirmation-modal-content {
+    border-radius: 0;
   }
 
-  /* 某些面板取消圓角以節省空間 */
-  .user-card, .action-buttons, .message-box-content, .registration-modal-content, .confirmation-modal-content {
-    border-radius: 0 !important;
-  }
-
-  /* 調整 Leaflet 控制層的 z-index 與定位（避免遮蔽） */
-  .leaflet-control-container { z-index: 500 !important; position: relative; }
-  .leaflet-top.leaflet-left, .leaflet-top.leaflet-right, .leaflet-bottom.leaflet-left, .leaflet-bottom.leaflet-right {
-    z-index: 500 !important;
-    position: relative;
-  }
-
-  /* 恢復 attribution（右下角） */
+  /* 保留 Leaflet 原始絕對定位與可用層級，避免遮蔽 */
+  .leaflet-control-container,
+  .leaflet-top.leaflet-left,
+  .leaflet-top.leaflet-right,
+  .leaflet-bottom.leaflet-left,
   .leaflet-bottom.leaflet-right {
-    position: absolute !important;
-    bottom: 0;
-    right: 0;
-    z-index: 1;
+    z-index: var(--z-controls);
   }
 
-  /* 確保圖層順序（marker 在 overlay 之上） */
-  .leaflet-pane.leaflet-overlay-pane { z-index: 500 !important; }
-  .leaflet-pane.leaflet-marker-pane { z-index: 600 !important; }
+  .nav-text-action-wrapper {
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 24px);
+  }
 }
 
 /* ---------- Canvas 容器 ---------- */
-/* 強制取消 Leaflet Canvas 容器的任何邊框與輪廓 */
 .leaflet-canvas-container canvas {
-    filter: drop-shadow(0 2px 3px rgba(0,0,0,0.2));
-    outline: none !important;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.2));
+  outline: none;
 }
 
-/* 避免在行動裝置上點擊畫布產生灰色半透明背景 */
 canvas {
-    -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: transparent;
 }

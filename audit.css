@@ -1,29 +1,54 @@
 /* ==========================================================================
-   audit-module.css - ²M¬d¼Ò²Õ§¹¾ã¼Ë¦¡ªí (v4.3 ÂI¦ì¿W¥ßÅãÁô­×¥¿ª©)
+   audit.css - æ¸…æŸ¥æ¨¡çµ„å®Œæ•´æ¨£å¼è¡¨ (v4.4 è®Šæ•¸åŒ–èˆ‡è¡Œå‹•ç«¯é˜²è¡çªå„ªåŒ–ç‰ˆ)
+   - èˆ‡ style.css å…±ç”¨ :root è®Šæ•¸èˆ‡ z-index å±¤ç´šè¦ç¯„ï¼ˆä¸¦é™„é è¨­ fallback å€¼ï¼‰
+   - åˆä½µé‡è¤‡çš„ç…§ç‰‡æ ¼èˆ‡ç‹€æ…‹è¦å‰‡ï¼Œç§»é™¤å¤šé¤˜ !important
+   - è£œä¸Š env(safe-area-inset-bottom) å®‰å…¨é‚Šè·ï¼Œé¿å…æ‰‹æ©Ÿåº•éƒ¨å°è¦½åˆ—é®æ“‹
    ========================================================================== */
 
+:root {
+    --audit-bg-surface: rgba(255, 255, 255, 0.95);
+    --audit-bg-muted: #f8f9fa;
+    --audit-bg-hover: #f4f4f4;
+    --audit-border: #cbd5e1;
+    --audit-border-input: #ced4da;
+    --audit-text-main: #2c3e50;
+    --audit-text-sub: #34495e;
+    --audit-text-muted: #7f8c8d;
+    --audit-green: #2ecc71;
+    --audit-green-dark: #27ae60;
+    --audit-blue: #3498db;
+    --audit-blue-dark: #2980b9;
+    --audit-orange: #f39c12;
+    --audit-orange-dark: #d68910;
+    --audit-red: #e74c3c;
+    --audit-yellow: #FCD770;
+    --audit-radius: 4px;
+    --audit-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    --audit-z-control: var(--z-header, 1000);
+}
+
 /* --------------------------------------------------------------------------
-   1. ¥k¤U¨¤¿W¥ß·s¼WÂI¦ì«ö¶s (Standalone Add Point Button - ºñ©³ÁY¤pª©)
+   1. å³ä¸‹è§’ç¨ç«‹æ–°å¢é»ä½æŒ‰éˆ•
    -------------------------------------------------------------------------- */
 #btn-standalone-add-point {
     position: fixed;
-    bottom: 24px;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
     right: 20px;
-    z-index: 1000;
-    padding: 6px 12px !important;    /* ¤ºÃä¶ZÁY´î */
-    font-size: 13px !important;     /* ¦rÅéÁY¤p¬° 13px */
+    z-index: var(--audit-z-control);
+    padding: 6px 12px;
+    font-size: 13px;
     font-weight: 600;
     color: #ffffff;
-    background-color: #2ecc71 !important;
+    background-color: var(--audit-green);
     border: none;
-    border-radius: 4px !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    border-radius: var(--audit-radius);
+    box-shadow: var(--audit-shadow);
     cursor: pointer;
-    display: none;                  /* ¥Ñ JS ±±¨î°ÊºAÅã¥Ü */
+    display: none; /* ç”± JS æ§åˆ¶å‹•æ…‹é¡¯ç¤º */
     align-items: center;
     justify-content: center;
-    gap: 4px;                       /* ¹Ï¥Ü»P¤å¦r¶¡¶Z·L½Õ */
-    transition: all 0.2s ease-in-out;
+    gap: 4px;
+    transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out, filter 0.2s ease-in-out;
 }
 
 #btn-standalone-add-point:hover {
@@ -37,37 +62,37 @@
 }
 
 /* --------------------------------------------------------------------------
-   2. Leaflet ¦a¹Ï±±¨î¶µ®e¾¹»P¶i«×´£¥Ü¥d¤ù (Leaflet Custom Controls)
+   2. Leaflet åœ°åœ–æ§åˆ¶é …å®¹å™¨èˆ‡é€²åº¦æç¤ºå¡ç‰‡
    -------------------------------------------------------------------------- */
 .leaflet-control-audit-progress {
-    position: absolute !important;
-    top: 10px;          /* ¹ï»ô³»³¡ Margin */
-    right: 55px;        /* ¦V¥ª°¾²¾¡AÁ×¶}ÁY©ñ«ö¶s */
-    margin: 0 !important;
+    position: absolute;
+    top: 10px;
+    right: 55px; /* å‘å·¦åç§»ï¼Œé¿é–‹ç¸®æ”¾æŒ‰éˆ• */
+    margin: 0;
     pointer-events: auto;
-    z-index: 1000;
+    z-index: var(--audit-z-control);
     white-space: nowrap;
 }
 
 .audit-progress-card {
-    background: rgba(255, 255, 255, 0.95);
+    background: var(--audit-bg-surface);
     backdrop-filter: blur(4px);
-    border: 1px solid #cbd5e1;
+    border: 1px solid var(--audit-border);
     padding: 6px 14px;
-    border-radius: 4px !important;
+    border-radius: var(--audit-radius);
     font-size: 14px;
     font-weight: 600;
-    color: #2c3e50;
+    color: var(--audit-text-main);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
     display: inline-block;
     white-space: nowrap;
 }
 
 /* --------------------------------------------------------------------------
-   3. ¶ÀÂI¤Á´««ö¶s»PÂI¦ìÅãÁô/¼Ë¦¡ (Yellow/Blue Dot Control & Marker Styles)
+   3. é»ƒé»åˆ‡æ›æŒ‰éˆ•èˆ‡é»ä½é¡¯éš±/æ¨£å¼
    -------------------------------------------------------------------------- */
 .leaflet-control-yellow-dot {
-    margin: 6px 10px 0 0 !important;
+    margin: 6px 10px 0 0;
     clear: both;
     pointer-events: auto;
 }
@@ -78,18 +103,18 @@
     height: 34px;
     background-color: #ffffff;
     border: 2px solid rgba(0, 0, 0, 0.2);
-    border-radius: 4px !important;
+    border-radius: var(--audit-radius);
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: none !important; /* §¹¥ş²¾°£³±¼v */
+    box-shadow: none;
     padding: 0;
     transition: background-color 0.2s;
 }
 
 .audit-yellow-dot-btn:hover {
-    background-color: #f4f4f4;
+    background-color: var(--audit-bg-hover);
 }
 
 .audit-yellow-dot-icon-outer {
@@ -97,7 +122,7 @@
     height: 18px;
     border-radius: 50%;
     background-color: #ffffff;
-    border: 2px solid #f39c12;
+    border: 2px solid var(--audit-orange);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -107,42 +132,41 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background-color: #FCD770;
+    background-color: var(--audit-yellow);
 }
 
-/* «ö¶s¤Á´«¬°Ãö³¬ª¬ºA®É¡A¶ÈÁôÂÃ«ö¶s¤ºªº¶À¤ß */
+/* é—œé–‰ç‹€æ…‹åƒ…éš±è—æŒ‰éˆ•å…§çš„é»ƒå¿ƒ */
 .audit-yellow-dot-btn.off .audit-yellow-dot-icon-inner,
 .audit-yellow-dot-btn.is-off .audit-yellow-dot-icon-inner {
-    display: none !important;
+    display: none;
 }
 
 .audit-yellow-dot-off-badge {
     position: absolute;
-    top: 50% !important;
-    left: 50% !important;
-    right: auto !important;
-    transform: translate(-50%, -50%) !important;
-    font-size: 22px !important;                 /* ¬õ¦â¤j X */
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 22px;
     font-weight: bold;
-    color: #e74c3c;
+    color: var(--audit-red);
     line-height: 1;
     z-index: 2;
     pointer-events: none;
 }
 
-/* --- ÂÅÂI¼Ë¦¡¡G«í©w«O«ù¡uÂÅ©³¥Õ°é¡v --- */
+/* è—é»æ¨£å¼ï¼šæ†å®šä¿æŒè—åº•ç™½åœˆ */
 .leaflet-marker-icon.blue-dot-marker,
 .audit-blue-dot-marker {
-    display: flex !important;
+    display: flex;
     align-items: center;
     justify-content: center;
-    background-color: #3498db !important;      /* ÂÅ©³ */
-    border: 2px solid #ffffff !important;       /* ¥Õ°é */
-    border-radius: 50% !important;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3) !important;
+    background-color: var(--audit-blue);
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
-/* --- Ãö³¬¶ÀÂI¡G¶Èºë½TÁôÂÃ¶ÀÂI Marker¡AÂÅÂI¤£¨ü¼vÅT --- */
+/* é—œé–‰é»ƒé»ï¼šåƒ…ç²¾ç¢ºéš±è—é»ƒé» Markerï¼Œè—é»ä¸å—å½±éŸ¿ */
 .leaflet-marker-icon.yellow-dot-marker.hide-yellow,
 .leaflet-marker-icon.yellow-dot-marker.is-hidden,
 .hide-yellow-dot .yellow-dot-marker,
@@ -151,26 +175,26 @@
 }
 
 /* --------------------------------------------------------------------------
-   4. ¦a¹Ï©³³¡ÂI¦ì¾Ş§@¦C (Bottom Action Bar - ©T©w©ó©³³¡¤¤¥¡¡B¥ÕÃä´î¥b)
+   4. åœ°åœ–åº•éƒ¨é»ä½æ“ä½œåˆ—
    -------------------------------------------------------------------------- */
 .audit-bottom-menu {
-    position: fixed !important;
-    bottom: 24px !important;
-    left: 50% !important;
-    transform: translateX(-50%) !important;    /* ºë½T¸m¤¤¹ï»ô */
-    margin: 0 !important;
-    z-index: 1000 !important;
+    position: fixed;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    z-index: var(--audit-z-control);
     pointer-events: auto;
 }
 
 .audit-bottom-action-bar {
     display: flex;
     gap: 6px;
-    background: rgba(255, 255, 255, 0.95);
-    padding: 4px 8px !important;             /* ¥ÕÃä´î¥b */
-    border-radius: 4px !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-    border: 1px solid #eee;
+    background: var(--audit-bg-surface);
+    padding: 4px 8px;
+    border-radius: var(--audit-radius);
+    box-shadow: var(--audit-shadow);
+    border: 1px solid #eeeeee;
     align-items: center;
 }
 
@@ -179,36 +203,26 @@
     font-size: 14px;
     font-weight: 600;
     border: none;
-    border-radius: 4px !important;
+    border-radius: var(--audit-radius);
     cursor: pointer;
     color: #ffffff;
     transition: background-color 0.2s, transform 0.1s;
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
 }
 
-.audit-btn-action:active {
-    transform: scale(0.97);
-}
-
-.audit-btn-action.btn-view {
-    background-color: #3498db;
-}
-.audit-btn-action.btn-view:hover { background-color: #2980b9; }
-
-.audit-btn-action.btn-edit {
-    background-color: #f39c12;
-}
-.audit-btn-action.btn-edit:hover { background-color: #d68910; }
-
-.audit-btn-action.btn-audit {
-    background-color: #2ecc71;
-}
-.audit-btn-action.btn-audit:hover { background-color: #27ae60; }
+.audit-btn-action:active { transform: scale(0.97); }
+.audit-btn-action.btn-view { background-color: var(--audit-blue); }
+.audit-btn-action.btn-view:hover { background-color: var(--audit-blue-dark); }
+.audit-btn-action.btn-edit { background-color: var(--audit-orange); }
+.audit-btn-action.btn-edit:hover { background-color: var(--audit-orange-dark); }
+.audit-btn-action.btn-audit { background-color: var(--audit-green); }
+.audit-btn-action.btn-audit:hover { background-color: var(--audit-green-dark); }
 
 /* --------------------------------------------------------------------------
-   5. ¹Ï¼h²M¬dºŞ²z²M³æ (Show Audit Action Modal)
+   5. åœ–å±¤æ¸…æŸ¥ç®¡ç†æ¸…å–®
    -------------------------------------------------------------------------- */
 .audit-action-list {
     display: flex;
@@ -225,27 +239,27 @@
     justify-content: space-between;
     align-items: center;
     padding: 10px 14px;
-    background-color: #f8f9fa;
+    background-color: var(--audit-bg-muted);
     border: 1px solid #e9ecef;
-    border-radius: 4px !important;
+    border-radius: var(--audit-radius);
 }
 
 .audit-action-title {
     font-weight: 700;
     font-size: 15px;
-    color: #2c3e50;
+    color: var(--audit-text-main);
     margin-bottom: 2px;
 }
 
 .audit-action-subtext-active {
     font-size: 12px;
-    color: #27ae60;
+    color: var(--audit-green-dark);
     font-weight: 500;
 }
 
 .audit-action-subtext-inactive {
     font-size: 12px;
-    color: #7f8c8d;
+    color: var(--audit-text-muted);
 }
 
 .audit-btn-group {
@@ -258,7 +272,7 @@
     padding: 5px 10px;
     font-size: 12px;
     font-weight: 600;
-    border-radius: 4px !important;
+    border-radius: var(--audit-radius);
     border: none;
     cursor: pointer;
     color: #ffffff;
@@ -266,21 +280,12 @@
 }
 
 .audit-btn-small:hover { opacity: 0.9; }
-
-.audit-btn-zip {
-    background-color: #34495e;
-}
-
-.audit-btn-toggle-on {
-    background-color: #e74c3c;
-}
-
-.audit-btn-toggle-off {
-    background-color: #2ecc71;
-}
+.audit-btn-zip { background-color: var(--audit-text-sub); }
+.audit-btn-toggle-on { background-color: var(--audit-red); }
+.audit-btn-toggle-off { background-color: var(--audit-green); }
 
 /* --------------------------------------------------------------------------
-   6. SweetAlert2 ªí³æ»P³q¥Î±±¨î¶µ (Form Layout & Controls)
+   6. SweetAlert2 è¡¨å–®èˆ‡é€šç”¨æ§åˆ¶é …
    -------------------------------------------------------------------------- */
 .audit-form-container {
     display: flex;
@@ -288,28 +293,33 @@
     gap: 12px;
     text-align: left;
     margin-top: 8px;
+    padding: 0 4px;
 }
 
-/* ³]³Æª¬ºA¨Ã±Æ¼Ë¦¡ */
+.audit-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
 .audit-form-group-inline {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    gap: 12px !important;
-    width: 100% !important;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
 }
 
 .audit-form-group-inline .audit-form-label {
-    white-space: nowrap !important;
-    margin: 0 !important;
+    white-space: nowrap;
+    margin: 0;
 }
 
 .audit-form-group-inline .audit-form-select {
-    flex: 1 !important;
-    margin: 0 !important;
+    flex: 1;
+    margin: 0;
 }
 
-/* 1. ³Ì¤W¤è¤j¼ĞÃD (©T©w 16px) */
 .swal2-title,
 .audit-modal-title {
     display: flex;
@@ -317,52 +327,43 @@
     gap: 8px;
     font-size: 16px !important;
     font-weight: 700;
-    color: #2c3e50;
+    color: var(--audit-text-main);
     padding-bottom: 8px;
     border-bottom: 2px solid #f1f2f6;
 }
 
-.audit-modal-icon {
-    font-size: 16px !important;
-}
-
-/* 2. ¼ĞÃD¥H¤Uªº©Ò¦³¤º®e»PÄæ¦ì (²Î¤@ 14px) */
-.audit-form-group {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
+.audit-modal-icon { font-size: 16px; }
 
 .audit-form-label {
-    font-size: 14px !important;
+    font-size: 14px;
     font-weight: 600;
-    color: #34495e;
+    color: var(--audit-text-sub);
 }
 
 .audit-form-label .required {
-    color: #e74c3c;
-    font-size: 14px !important;
+    color: var(--audit-red);
+    font-size: 14px;
     margin-left: 4px;
 }
 
 .audit-form-label .optional {
     color: #95a5a6;
-    font-size: 14px !important;
+    font-size: 14px;
     margin-left: 4px;
 }
 
 .audit-form-input,
 .audit-form-select,
 .audit-form-textarea {
-    width: 100% !important;
-    box-sizing: border-box !important;
-    margin: 4px 0 0 0 !important;
-    padding: 8px 12px !important;
-    font-size: 14px !important;
-    border: 1px solid #ced4da !important;
-    border-radius: 4px !important;
-    background-color: #ffffff !important;
-    color: #495057 !important;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 4px 0 0 0;
+    padding: 8px 12px;
+    font-size: 14px;
+    border: 1px solid var(--audit-border-input);
+    border-radius: var(--audit-radius);
+    background-color: #ffffff;
+    color: #495057;
     outline: none;
     transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
@@ -370,8 +371,8 @@
 .audit-form-input:focus,
 .audit-form-select:focus,
 .audit-form-textarea:focus {
-    border-color: #3498db !important;
-    box-shadow: 0 0 0 0.2rem rgba(52, 152, 219, 0.25) !important;
+    border-color: var(--audit-blue);
+    box-shadow: 0 0 0 0.2rem rgba(52, 152, 219, 0.25);
 }
 
 .audit-form-textarea {
@@ -380,30 +381,16 @@
 }
 
 .audit-form-select:disabled {
-    background-color: #e9ecef !important;
+    background-color: #e9ecef;
     cursor: not-allowed;
 }
 
-/* 3. ©³³¡«ö¶s°Ï (²Î¤@ 14px) */
-.swal2-actions button {
-    font-size: 14px !important;
-}
-
-.swal2-popup.swal2-modal {
-    padding: 12px 14px !important;
-}
-
-.swal2-html-container {
-    margin: 8px 4px !important;
-    padding: 0 !important;
-}
-
-.audit-form-container {
-    padding: 0 4px !important; 
-}
+.swal2-actions button { font-size: 14px !important; }
+.swal2-popup.swal2-modal { padding: 12px 14px !important; }
+.swal2-html-container { margin: 8px 4px !important; padding: 0 !important; }
 
 /* --------------------------------------------------------------------------
-   7. ·Ó¤ù¿ï¾Ü»P¹wÄı°Ï°ì (Photo Grid - Add Point Modal)
+   7. ç…§ç‰‡é¸æ“‡èˆ‡é è¦½å€åŸŸï¼ˆåˆä½µå…±ç”¨åŸºåº•ï¼‰
    -------------------------------------------------------------------------- */
 .audit-photo-grid {
     display: grid;
@@ -412,31 +399,48 @@
     margin-top: 6px;
 }
 
-.audit-photo-item {
+.audit-photo-grid-editor {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.audit-photo-item,
+.audit-photo-item-editor {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 4px;
 }
 
-.audit-photo-box {
+.audit-photo-box,
+.audit-photo-box-editor {
     position: relative;
     width: 100%;
     aspect-ratio: 1 / 1;
-    border: 2px dashed #cbd5e1;
-    border-radius: 4px !important;
+    border: 2px dashed var(--audit-border);
+    border-radius: var(--audit-radius);
     background-color: #f8fafc;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    cursor: pointer;
     transition: border-color 0.2s, background-color 0.2s;
 }
 
-.audit-photo-box:hover {
+.audit-photo-box {
+    cursor: pointer;
+}
+
+.audit-photo-box:hover,
+.audit-photo-box-editor.readonly-clickable:hover {
     border-color: #3b82f6;
     background-color: #eff6ff;
+}
+
+.audit-photo-box-editor.readonly-clickable {
+    cursor: pointer;
 }
 
 .audit-photo-preview-img {
@@ -461,60 +465,27 @@
     cursor: pointer;
 }
 
-.audit-photo-tag {
-    font-size: 11px;
-    font-weight: 600;
-    color: #475569;
-    background-color: #f1f5f9;
-    padding: 2px 8px;
-    border-radius: 4px !important;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-}
-
-/* --------------------------------------------------------------------------
-   8. ·Ó¤ù¿ï¾Ü»P¹wÄı°Ï°ì (Photo Grid - Edit Audit Modal)
-   -------------------------------------------------------------------------- */
-.audit-photo-grid-editor {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr); /* ±j¨î§¡¤À 4 ®æ */
-    gap: 10px;
-    margin-top: 6px;
-}
-
-.audit-photo-item-editor {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-}
-
-.audit-photo-box-editor {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1 / 1;
-    border: 2px dashed #cbd5e1;
-    border-radius: 4px !important;
-    background-color: #f8fafc;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-}
-
+.audit-photo-tag,
 .audit-photo-tag-editor {
     font-size: 11px;
     font-weight: 600;
-    color: #2563eb;
-    background-color: #dbeafe;
-    padding: 3px 8px;
-    border-radius: 4px !important;
+    border-radius: var(--audit-radius);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     gap: 3px;
+}
+
+.audit-photo-tag {
+    color: #475569;
+    background-color: #f1f5f9;
+    padding: 2px 8px;
+}
+
+.audit-photo-tag-editor {
+    color: #2563eb;
+    background-color: #dbeafe;
+    padding: 3px 8px;
     transition: background-color 0.2s;
 }
 
@@ -523,41 +494,26 @@
 }
 
 /* --------------------------------------------------------------------------
-   9. ¸Ô²Ó¬ö¿ı Modal (Detail Modal Images)
+   8. è©³ç´°ç´€éŒ„èˆ‡å”¯è®€æ¨£å¼
    -------------------------------------------------------------------------- */
 .audit-detail-img {
     width: 90px;
     height: 90px;
     object-fit: cover;
-    border-radius: 4px !important;
+    border-radius: var(--audit-radius);
     margin: 4px;
     border: 1px solid #e2e8f0;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
-/* --------------------------------------------------------------------------
-   10. ¬d¬İ¸Ô±¡¼uµ¡±MÄİ¼Ë¦¡ (View Detail Readonly Form Layout)
-   -------------------------------------------------------------------------- */
-
-/* °ßÅªª¬ºA¤Uªº¿é¤J®Ø»P¤å¦r°ì¼Ë¦¡ */
 .audit-form-input:read-only,
 .audit-form-textarea:read-only {
-    background-color: #f8f9fa !important;
-    color: #495057 !important;
+    background-color: var(--audit-bg-muted);
+    color: #495057;
     cursor: default;
-    border-color: #ced4da !important;
+    border-color: var(--audit-border-input);
 }
 
-/* °ßÅª¼Ò¦¡¤Uªº·Ó¤ùÂIÀ»°Ï°ì */
-.audit-photo-box-editor.readonly-clickable {
-    cursor: pointer;
-}
-
-.audit-photo-box-editor.readonly-clickable:hover {
-    border-color: #3b82f6;
-}
-
-/* µL·Ó¤ù´£¥Ü¦r¼Ë */
 .audit-photo-empty-text {
     color: #909399;
     font-size: 13px;
