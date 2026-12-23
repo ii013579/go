@@ -1,4 +1,4 @@
-// map-logic.js v3.72 (切換底圖/KML圖層時同步關閉導航文字按鈕與導航標記)
+// map-logic.js v3.73 (高亮文字外層 .marker-label 提層同步、切換底圖/KML關閉導航按鈕)
 
 (function () {
     'use strict';
@@ -89,6 +89,33 @@
         setNavTextButtonVisible(false);
     }
     window.hideNavTextButton = hideNavTextButtonAndMarkers;
+
+    function setActiveMarkerLabel(labelId = null) {
+        document.querySelectorAll('.marker-label.label-top').forEach(el => {
+            el.classList.remove('label-top');
+            el.style.zIndex = '';
+        });
+        document.querySelectorAll('.marker-label span.label-active').forEach(s => {
+            s.classList.remove('label-active');
+        });
+        ns.activeLabelSpan = null;
+
+        if (!labelId) return null;
+
+        const targetSpan = document.getElementById(labelId);
+        if (targetSpan) {
+            targetSpan.classList.add('label-active');
+            ns.activeLabelSpan = targetSpan;
+
+            const parentLabel = targetSpan.closest('.marker-label');
+            if (parentLabel) {
+                parentLabel.classList.add('label-top');
+                parentLabel.style.zIndex = '5000';
+            }
+        }
+        return targetSpan || null;
+    }
+    ns.setActiveMarkerLabel = setActiveMarkerLabel;
 
     async function copyTextToClipboard(text) {
         if (!text) return false;
@@ -279,9 +306,7 @@
             if (searchBox) {
                 searchBox.value = '';
             }
-            document.querySelectorAll('.marker-label span.label-active').forEach(el => {
-                el.classList.remove('label-active');
-            });
+            setActiveMarkerLabel(null);
             ns.navButtons.clearLayers();
             setNavTextButtonVisible(false);
         });
@@ -677,13 +702,7 @@
                 resetDotStyle(ns.selectedDot);
                 ns.selectedDot = null;
             }
-            if (ns.activeLabelSpan) {
-                ns.activeLabelSpan.classList.remove('label-active');
-                ns.activeLabelSpan = null;
-            }
-            document.querySelectorAll('.marker-label span.label-active').forEach(s => {
-                s.classList.remove('label-active');
-            });
+            setActiveMarkerLabel(null);
             ns.navButtons.clearLayers();
             setNavTextButtonVisible(false);
         };
@@ -729,15 +748,7 @@
                     // 高亮當前點 (套用黃色邊框)
                     dot.setStyle({ weight: 4, color: '#ffff00' });
 
-                    if (ns.activeLabelSpan) {
-                        ns.activeLabelSpan.classList.remove('label-active');
-                        ns.activeLabelSpan = null;
-                    }
-                    const targetSpan = document.getElementById(labelId);
-                    if (targetSpan) {
-                        targetSpan.classList.add('label-active');
-                        ns.activeLabelSpan = targetSpan;
-                    }
+                    setActiveMarkerLabel(labelId);
 
                     if (typeof window.createNavButton === 'function') {
                         window.createNavButton(latlng, name);
@@ -793,6 +804,7 @@
 
     // 清除所有 KML/GeoJSON 圖層、標記、導航按鈕
     window.clearAllKmlLayers = function () {
+        setActiveMarkerLabel(null);
         ns.markers.clearLayers();
         ns.navButtons.clearLayers();
         setNavTextButtonVisible(false);
@@ -941,14 +953,7 @@
         if (!latlng) return matchedLayer;
 
         const labelId = `label-${String(latlng.lat)}-${String(latlng.lng)}`.replace(/\./g, '_');
-        document.querySelectorAll('.marker-label span.label-active').forEach((el) => {
-            if (el.id !== labelId) el.classList.remove('label-active');
-        });
-        const targetSpan = document.getElementById(labelId);
-        if (targetSpan) {
-            targetSpan.classList.add('label-active');
-            ns.activeLabelSpan = targetSpan;
-        }
+        setActiveMarkerLabel(labelId);
 
         const displayName = targetKey || matchedLayer?.feature?.properties?.name || '未命名';
         renderNavMarkerOnly(latlng, displayName);
