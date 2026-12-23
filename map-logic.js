@@ -1,4 +1,4 @@
-// map-logic.js v3.70 (導航按鈕下移一格+紫色底色、restoreMapSelection 同步 ns.selectedDot/ns.activeLabelSpan)
+// map-logic.js v3.72 (切換底圖/KML圖層時同步關閉導航文字按鈕與導航標記)
 
 (function () {
     'use strict';
@@ -46,7 +46,7 @@
             wrapper.className = 'nav-text-action-wrapper';
             wrapper.innerHTML = `
                 <button id="navTextActionBtn" type="button" class="nav-text-action-btn" aria-label="導航">
-                    <img src="logo.ico" alt="" class="nav-text-action-icon" aria-hidden="true" />
+                    <img src="logo.ico" alt="" class="nav-text-action-icon" aria-hidden="true" onerror="this.style.display='none'" />
                     <span>導航</span>
                 </button>
             `;
@@ -83,6 +83,12 @@
             wrapper.classList.remove('visible');
         }
     }
+
+    function hideNavTextButtonAndMarkers() {
+        ns.navButtons.clearLayers();
+        setNavTextButtonVisible(false);
+    }
+    window.hideNavTextButton = hideNavTextButtonAndMarkers;
 
     async function copyTextToClipboard(text) {
         if (!text) return false;
@@ -254,6 +260,7 @@
             } catch (err) {
                 console.warn('無法寫入 localStorage: ', err);
             }
+            hideNavTextButtonAndMarkers();
             const controlContainer = layerControl.getContainer();
             if (controlContainer && controlContainer.classList.contains('leaflet-control-layers-expanded')) {
                 controlContainer.classList.remove('leaflet-control-layers-expanded');
@@ -548,6 +555,7 @@
             this._isLocating = Boolean(isLocating);
             if (!this._button) return;
 
+            this._button.classList.toggle('is-locating', this._isLocating);
             this._button.style.backgroundColor = this._isLocating ? 'red' : '';
             this._button.style.color = this._isLocating ? 'white' : '';
         }
@@ -1110,6 +1118,7 @@
     function clearExistingLayers(ns) {
         if (ns.geoJsonLayers) ns.geoJsonLayers.clearLayers();
         if (ns.markers) ns.markers.clearLayers();
+        hideNavTextButtonAndMarkers();
     }
 
     // 渲染邏輯（快取與網路共用）
