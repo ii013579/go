@@ -1,4 +1,4 @@
-// auth-kml-management.js v3.04 (四大類結構整理 + metadata/sync 即時同步 + 兩階段刪除確認)
+// auth-kml-management.js v3.05 (完整遞迴刪除 Storage/auditRecords + 防連點鎖定 + XSS 轉義 + 單一上傳流程 + 釘選鍵統一)
 
 (function () {
   'use strict';
@@ -76,6 +76,43 @@
 
   const getUserDocRef = (uid) =>
     db.collection('artifacts').doc(currentAppId).collection('public').doc('data').collection('users').doc(uid);
+
+  const STORAGE_ROOT = `${currentAppId}/storage`;
+  const PINNED_KML_KEY = 'pinnedKmlId';
+
+  let isUploadingKml = false;
+  let isDeletingKml = false;
+
+  const escapeHtml = (str) => {
+    if (str == null) return '';
+    return String(str)
+      .replace(/&/g, '&')
+      .replace(/</g, '<')
+      .replace(/>/g, '>')
+      .replace(/"/g, '"')
+      .replace(/'/g, ''');
+  };
+
+  const sanitizeFolderName = (rawName, fallback = '') => {
+    const cleaned = String(rawName || '')
+      .replace(/\.kml$/i, '')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .trim();
+    return cleaned || fallback;
+  };
+
+  const getStoredPinnedKmlId = () =>
+    localStorage.getItem(PINNED_KML_KEY) || localStorage.getItem('pinnedKmlLayerId') || '';
+
+  const setStoredPinnedKmlId = (kmlId) => {
+    if (kmlId) {
+      localStorage.setItem(PINNED_KML_KEY, kmlId);
+      localStorage.removeItem('pinnedKmlLayerId');
+    } else {
+      localStorage.removeItem(PINNED_KML_KEY);
+      localStorage.removeItem('pinnedKmlLayerId');
+    }
+  };
 
   const getRoleDisplayName = role => {
     switch (role) {
@@ -619,10 +656,14 @@
       tryLoadPinnedKmlLayerWhenReady();
     } catch (err) {
       console.error("優化清單程序出錯:", err);
-      const snapshot = await getKmlCollectionRef().get();
-      const layers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      await updateKmlLayerSelects(layers);
-      tryLoadPinnedKmlLayerWhenReady();
+      try {
+        const snapshot = await getKmlCollectionRef().get();
+        const layers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        await updateKmlLayerSelects(layers);
+        tryLoadPinnedKmlLayerWhenReady();
+      } catch (fallbackErr) {
+        console.error("備援載入 KML 清單失敗:", fallbackErr);
+      }
     } finally {
       isUpdatingList = false;
     }
@@ -667,10 +708,9 @@
           window.clearAllKmlLayers?.();
         }
 
-        const pinnedId = localStorage.getItem('pinnedKmlId') || localStorage.getItem('pinnedKmlLayerId');
+        const pinnedId = getStoredPinnedKmlId();
         if (pinnedId === data.deletedLayerId) {
-          localStorage.removeItem('pinnedKmlId');
-          localStorage.removeItem('pinnedKmlLayerId');
+          setStoredPinnedKmlId('');
         }
 
         updatePinButtonState();
@@ -687,7 +727,7 @@
     if (!pinBtn || !select) return;
 
     const kmlId = select.value || '';
-    const pinnedId = localStorage.getItem('pinnedKmlId') || '';
+    const pinnedId = getStoredPinnedKmlId();
 
     if (kmlId) pinBtn.removeAttribute('disabled');
     else pinBtn.setAttribute('disabled', 'true');
@@ -717,7 +757,7 @@
     if (hasInitialAutoLoaded) return;
 
     const select = els.kmlLayerSelect;
-    const pinnedId = localStorage.getItem('pinnedKmlId') || localStorage.getItem('pinnedKmlLayerId');
+    const pinnedId = getStoredPinnedKmlId();
 
     if (!pinnedId || !select) return;
 
@@ -730,8 +770,7 @@
 
     if (!option) {
       console.warn(`[系統警告] 釘選的 ID ${pinnedId} 已不存在於資料庫，清除狀態`);
-      localStorage.removeItem('pinnedKmlId');
-      localStorage.removeItem('pinnedKmlLayerId');
+      setStoredPinnedKmlId('');
       return;
     }
 
@@ -763,7 +802,7 @@
         return;
       }
       const selectedKmlId = select.value;
-      const currentPinnedId = localStorage.getItem('pinnedKmlId');
+      const currentPinnedId = getStoredPinnedKmlId();
 
       if (!selectedKmlId) {
         window.showMessage?.('釘選失敗', '請先從下拉選單中選擇一個 KML 圖層才能釘選。');
@@ -771,7 +810,7 @@
       }
 
       if (currentPinnedId === selectedKmlId) {
-        localStorage.removeItem('pinnedKmlId');
+        setStoredPinnedKmlId('');
         window.showMessageCustom?.({
           title: '取消釘選',
           message: `「${select.options[select.selectedIndex]?.textContent || selectedKmlId}」已取消釘選，下次將不自動載入。`,
@@ -780,7 +819,7 @@
           autoCloseDelay: 3000
         });
       } else {
-        localStorage.setItem('pinnedKmlId', selectedKmlId);
+        setStoredPinnedKmlId(selectedKmlId);
         const kmlLayerName = select.options[select.selectedIndex]?.textContent || selectedKmlId;
         window.showMessageCustom?.({
           title: '釘選成功',
@@ -960,34 +999,126 @@
 
   if (els.selectedKmlFileNameDashboard && els.hiddenKmlFileInput) {
     els.selectedKmlFileNameDashboard.addEventListener('click', () => els.hiddenKmlFileInput.click());
-
-    els.hiddenKmlFileInput.addEventListener('change', (event) => {
-      const files = event.target.files;
-      if (files && files.length > 0) {
-        els.selectedKmlFileNameDashboard.textContent = files.length === 1 ? files[0].name : `已選擇 ${files.length} 個檔案`;
-        if (els.uploadKmlSubmitBtnDashboard) els.uploadKmlSubmitBtnDashboard.disabled = false;
-      } else {
-        els.selectedKmlFileNameDashboard.textContent = '尚未選擇檔案';
-        if (els.uploadKmlSubmitBtnDashboard) els.uploadKmlSubmitBtnDashboard.disabled = true;
-      }
-    });
   }
 
-  if (els.triggerUploadBtn) {
+  if (els.triggerUploadBtn && els.hiddenKmlFileInput) {
     els.triggerUploadBtn.addEventListener('click', () => els.hiddenKmlFileInput.click());
   }
+
+  const executeKmlUpload = async () => {
+    if (isUploadingKml) return;
+    const files = els.hiddenKmlFileInput?.files;
+    if (!files || files.length === 0 || !auth.currentUser) return;
+
+    if (window.currentUserRole !== 'owner' && window.currentUserRole !== 'editor') {
+      window.showMessage?.('錯誤', '您沒有權限上傳 KML。');
+      return;
+    }
+
+    const layerName = els.hiddenKmlFileInput.dataset.customLayerName || (
+      files.length === 1 ? files[0].name : `${files[0].name} 等 ${files.length} 個檔案合併`
+    );
+
+    isUploadingKml = true;
+    if (els.uploadKmlSubmitBtnDashboard) els.uploadKmlSubmitBtnDashboard.disabled = true;
+
+    try {
+      const mergedFeatures = [];
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const processedText = typeof window.getProcessedKmlText === 'function'
+          ? window.getProcessedKmlText(file, i)
+          : null;
+
+        const fileText = processedText ?? (await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (e) => resolve(e.target.result);
+          reader.onerror = (err) => reject(err);
+          reader.readAsText(file);
+        }));
+
+        const dom = new DOMParser().parseFromString(fileText, 'text/xml');
+        const geojson = toGeoJSON.kml(dom);
+
+        if (geojson && Array.isArray(geojson.features)) {
+          mergedFeatures.push(...geojson.features);
+        }
+      }
+
+      const combinedGeoJson = {
+        type: "FeatureCollection",
+        features: mergedFeatures
+      };
+
+      const kmlLayersCollectionRef = getKmlCollectionRef();
+      const existingKmlQuery = await kmlLayersCollectionRef.where('name', '==', layerName).get();
+      const kmlLayerDocRef = existingKmlQuery.empty ? kmlLayersCollectionRef.doc() : existingKmlQuery.docs[0].ref;
+
+      await kmlLayerDocRef.set({
+        name: layerName,
+        uploadTime: firebase.firestore.FieldValue.serverTimestamp(),
+        uploadedBy: auth.currentUser.email,
+        uploadedByRole: window.currentUserRole,
+        geojson: JSON.stringify(combinedGeoJson)
+      }, { merge: true });
+
+      const now = Date.now();
+      lastSeenSyncTs = now;
+      localStorage.setItem('kml_list_last_sync', String(now));
+      await getSyncDocRef().set({
+        lastUpdate: now,
+        lastUpdateTime: new Date(now).toLocaleString('zh-TW'),
+        lastAction: 'upload_kml_layer',
+        updatedLayerId: kmlLayerDocRef.id
+      }, { merge: true });
+
+      localStorage.removeItem('kml_list_cache_data');
+      localStorage.removeItem(`kml_data_${kmlLayerDocRef.id}`);
+      if (window.__processedKmlTexts instanceof Map) {
+        window.__processedKmlTexts.clear();
+      }
+      delete els.hiddenKmlFileInput.dataset.customLayerName;
+
+      window.showMessage?.('成功', `已成功合併並上傳 ${files.length} 個檔案至圖層 "${layerName}"。`);
+      await optimizedUpdateKmlLayerSelects();
+      updatePinButtonState();
+      resetUploadSelection();
+    } catch (error) {
+      if (window.__processedKmlTexts instanceof Map) {
+        window.__processedKmlTexts.clear();
+      }
+      window.showMessage?.('錯誤', error.message);
+    } finally {
+      isUploadingKml = false;
+      if (els.uploadKmlSubmitBtnDashboard) {
+        els.uploadKmlSubmitBtnDashboard.disabled = !(els.hiddenKmlFileInput?.files?.length > 0);
+      }
+    }
+  };
 
   if (els.hiddenKmlFileInput) {
     els.hiddenKmlFileInput.addEventListener('change', async (e) => {
       const files = e.target.files;
-      if (!files || files.length === 0) return;
+      if (!files || files.length === 0) {
+        resetUploadSelection();
+        if (els.uploadKmlSubmitBtnDashboard) els.uploadKmlSubmitBtnDashboard.disabled = true;
+        return;
+      }
+
+      if (els.selectedKmlFileNameDashboard) {
+        els.selectedKmlFileNameDashboard.textContent = files.length === 1
+          ? files[0].name
+          : `已選擇 ${files.length} 個檔案`;
+      }
+      if (els.uploadKmlSubmitBtnDashboard) els.uploadKmlSubmitBtnDashboard.disabled = false;
 
       const defaultLayerName = files.length === 1
         ? files[0].name
         : `${files[0].name} 等 ${files.length} 個檔案合併`;
 
       const fileNamesHtml = Array.from(files)
-        .map(file => `<strong style="color: red;">${file.name}</strong>`)
+        .map(file => `<strong style="color: red;">${escapeHtml(file.name)}</strong>`)
         .join('<br>');
 
       const modalContent = `
@@ -995,7 +1126,7 @@
           <p>您選擇了以下 ${files.length} 個檔案：<br>${fileNamesHtml}</p>
           <div style="margin-top: 15px;">
             <label style="display: block; font-size: 13px; font-weight: bold; margin-bottom: 5px; color: #333;">自訂圖層名稱（留空則使用預設名稱）：</label>
-            <input type="text" id="modalCustomLayerName" value="${defaultLayerName}" style="width: 100%; padding: 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #ccc; font-size: 14px;" />
+            <input type="text" id="modalCustomLayerName" value="${escapeHtml(defaultLayerName)}" style="width: 100%; padding: 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #ccc; font-size: 14px;" />
           </div>
           <p style="margin-top: 10px; font-size: 13px;">確定要執行上傳嗎？</p>
         </div>`;
@@ -1017,7 +1148,7 @@
             return baseName.toLowerCase() === finalLayerName.toLowerCase();
           });
 
-          if (existingOption) {
+          if (existingOption && typeof Swal !== 'undefined') {
             const overwriteRes = await Swal.fire({
               title: '⚠️ 發現同名圖層',
               text: `圖層「${finalLayerName}」已經存在，請問是否要覆蓋現有圖層與資料？`,
@@ -1060,7 +1191,7 @@
         });
 
         els.hiddenKmlFileInput.dataset.customLayerName = finalLayerName;
-        els.uploadKmlSubmitBtnDashboard.click();
+        await executeKmlUpload();
       } else {
         resetUploadSelection();
       }
@@ -1069,94 +1200,82 @@
 
   // --- 4.2 多檔合併上傳寫入與同步廣播 ---
   if (els.uploadKmlSubmitBtnDashboard) {
-    els.uploadKmlSubmitBtnDashboard.addEventListener('click', async () => {
-      const files = els.hiddenKmlFileInput?.files;
-      if (!files || files.length === 0 || !auth.currentUser) return;
-
-      if (window.currentUserRole !== 'owner' && window.currentUserRole !== 'editor') {
-        window.showMessage?.('錯誤', '您沒有權限上傳 KML。');
-        return;
-      }
-
-      const layerName = els.hiddenKmlFileInput.dataset.customLayerName || (
-        files.length === 1 ? files[0].name : `${files[0].name} 等 ${files.length} 個檔案合併`
-      );
-
-      try {
-        const mergedFeatures = [];
-
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i];
-
-          const processedText = typeof window.getProcessedKmlText === 'function'
-            ? window.getProcessedKmlText(file, i)
-            : null;
-
-          const fileText = processedText ?? (await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = (e) => resolve(e.target.result);
-            reader.onerror = (err) => reject(err);
-            reader.readAsText(file);
-          }));
-
-          const dom = new DOMParser().parseFromString(fileText, 'text/xml');
-          const geojson = toGeoJSON.kml(dom);
-
-          if (geojson && Array.isArray(geojson.features)) {
-            mergedFeatures.push(...geojson.features);
-          }
-        }
-
-        const combinedGeoJson = {
-          type: "FeatureCollection",
-          features: mergedFeatures
-        };
-
-        const kmlLayersCollectionRef = getKmlCollectionRef();
-        const existingKmlQuery = await kmlLayersCollectionRef.where('name', '==', layerName).get();
-        const kmlLayerDocRef = existingKmlQuery.empty ? kmlLayersCollectionRef.doc() : existingKmlQuery.docs[0].ref;
-
-        await kmlLayerDocRef.set({
-          name: layerName,
-          uploadTime: firebase.firestore.FieldValue.serverTimestamp(),
-          uploadedBy: auth.currentUser.email,
-          uploadedByRole: window.currentUserRole,
-          geojson: JSON.stringify(combinedGeoJson)
-        }, { merge: true });
-
-        const now = Date.now();
-        lastSeenSyncTs = now;
-        localStorage.setItem('kml_list_last_sync', String(now));
-        await getSyncDocRef().set({
-          lastUpdate: now,
-          lastUpdateTime: new Date(now).toLocaleString('zh-TW'),
-          lastAction: 'upload_kml_layer',
-          updatedLayerId: kmlLayerDocRef.id
-        }, { merge: true });
-
-        localStorage.removeItem('kml_list_cache_data');
-        localStorage.removeItem(`kml_data_${kmlLayerDocRef.id}`);
-        if (window.__processedKmlTexts instanceof Map) {
-          window.__processedKmlTexts.clear();
-        }
-        delete els.hiddenKmlFileInput.dataset.customLayerName;
-
-        window.showMessage?.('成功', `已成功合併並上傳 ${files.length} 個檔案至圖層 "${layerName}"。`);
-        await optimizedUpdateKmlLayerSelects();
-        updatePinButtonState();
-        els.hiddenKmlFileInput.value = '';
-      } catch (error) {
-        if (window.__processedKmlTexts instanceof Map) {
-          window.__processedKmlTexts.clear();
-        }
-        window.showMessage?.('錯誤', error.message);
-      }
-    });
+    els.uploadKmlSubmitBtnDashboard.addEventListener('click', executeKmlUpload);
   }
 
-  // --- 4.3 圖層刪除選單、兩階段確認與資料清理 ---
+  // --- 4.3 圖層刪除選單、兩階段確認與條件式資料清理 ---
+  const deleteStoragePrefixRecursive = async (folderRef) => {
+    const res = await folderRef.listAll();
+    await Promise.all(
+      res.items.map(item => item.delete().catch(err => {
+        if (err?.code !== 'storage/object-not-found') {
+          console.warn('[Storage 刪檔略過]', item.fullPath, err);
+        }
+      }))
+    );
+    await Promise.all(res.prefixes.map(prefix => deleteStoragePrefixRecursive(prefix)));
+  };
+
+  const deleteAuditRecordsBatched = async (kmlId, batchSize = 200) => {
+    const colRef = getKmlCollectionRef().doc(kmlId).collection('auditRecords');
+    let deletedCount = 0;
+
+    while (true) {
+      const snap = await colRef.limit(batchSize).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+      deletedCount += snap.size;
+    }
+    return deletedCount;
+  };
+
+  const cleanupLayerAuditResources = async (kmlId, kmlName, hadAuditFlag) => {
+    const docRef = getKmlCollectionRef().doc(kmlId);
+    let hasRecords = false;
+
+    try {
+      const probeSnap = await docRef.collection('auditRecords').limit(1).get();
+      hasRecords = !probeSnap.empty;
+    } catch (err) {
+      console.warn('[清理檢查] 讀取 auditRecords 略過:', err);
+    }
+
+    if (hasRecords) {
+      await deleteAuditRecordsBatched(kmlId);
+    }
+
+    if (typeof firebase?.storage === 'function' && (hadAuditFlag || hasRecords || kmlName)) {
+      const candidateFolders = [...new Set([
+        sanitizeFolderName(kmlName, ''),
+        sanitizeFolderName(kmlId, '')
+      ].filter(Boolean))];
+
+      for (const folder of candidateFolders) {
+        const ref = firebase.storage().ref(`${STORAGE_ROOT}/${folder}`);
+        try {
+          await deleteStoragePrefixRecursive(ref);
+        } catch (err) {
+          if (err?.code !== 'storage/object-not-found') {
+            console.warn(`[清理檢查] Storage [${folder}] 略過:`, err);
+          }
+        }
+      }
+    }
+  };
+
+  window.cleanupAuditData = async (kmlName, kmlId = null) => {
+    const targetId = kmlId || window.currentKmlLayerId || window.mapNamespace?.currentKmlLayerId || '';
+    const hadAuditFlag = Boolean(targetId && window.globalAuditConfigs?.[targetId]?.isAuditing);
+    if (targetId) {
+      await cleanupLayerAuditResources(targetId, kmlName, hadAuditFlag);
+    }
+  };
+
   if (els.triggerDeleteBtn) {
     els.triggerDeleteBtn.addEventListener('click', async () => {
+      if (isDeletingKml) return;
       if (!Array.isArray(currentKmlLayers) || currentKmlLayers.length === 0) {
         window.showMessage?.('提示', '目前沒有可刪除的 KML 圖層。');
         return;
@@ -1171,9 +1290,9 @@
           const canDelete = isOwner || (window.currentUserRole === 'editor' && layer.uploadedBy === currentUserEmail);
           if (canDelete) {
             hasAnyDeletable = true;
-            return `<option value="${layer.id}">${layer.name}</option>`;
+            return `<option value="${escapeHtml(layer.id)}">${escapeHtml(layer.name)}</option>`;
           }
-          return `<option value="${layer.id}" disabled style="color: #999; background-color: #f2f2f2;">${layer.name} (無刪除權限)</option>`;
+          return `<option value="${escapeHtml(layer.id)}" disabled style="color: #999; background-color: #f2f2f2;">${escapeHtml(layer.name)} (無刪除權限)</option>`;
         })
         .join('');
 
@@ -1213,8 +1332,10 @@
 
   if (els.deleteSelectedKmlBtn) {
     els.deleteSelectedKmlBtn.addEventListener('click', async () => {
-      const kmlIdToDelete = els.kmlLayerSelectDashboard.value;
-      const selectedOption = els.kmlLayerSelectDashboard.options[els.kmlLayerSelectDashboard.selectedIndex];
+      if (isDeletingKml) return;
+
+      const kmlIdToDelete = els.kmlLayerSelectDashboard?.value;
+      const selectedOption = els.kmlLayerSelectDashboard?.options?.[els.kmlLayerSelectDashboard.selectedIndex];
       const rawOptionText = selectedOption ? selectedOption.textContent : '';
       const kmlName = rawOptionText.replace(' (無刪除權限)', '').trim() || kmlIdToDelete;
 
@@ -1230,7 +1351,7 @@
         return;
       }
 
-      // 第一重確認：提醒刪除圖層與相關清查資料
+      // 第一重確認
       let firstConfirmed = false;
       if (typeof Swal !== 'undefined') {
         const res1 = await Swal.fire({
@@ -1238,7 +1359,7 @@
           title: '確定要刪除圖層嗎？',
           html: `
             <div style="text-align: left; font-size: 14px; line-height: 1.6;">
-              <p style="margin: 0 0 8px 0;">即將刪除圖層：<b>${kmlName}</b></p>
+              <p style="margin: 0 0 8px 0;">即將刪除圖層：<b>${escapeHtml(kmlName)}</b></p>
               <p style="margin: 0; color: #dc3545; font-weight: 600;">⚠️ 此操作將一併移除該圖層及相關清查資料，且無法復原。</p>
             </div>
           `,
@@ -1253,7 +1374,7 @@
         firstConfirmed = Boolean(
           await window.showConfirmationModal(
             '確認刪除圖層（1/2）',
-            `即將刪除圖層「<b>${kmlName}</b>」及相關清查資料，是否繼續？`
+            `即將刪除圖層「<b>${escapeHtml(kmlName)}</b>」及相關清查資料，是否繼續？`
           )
         );
       } else {
@@ -1262,7 +1383,7 @@
 
       if (!firstConfirmed) return;
 
-      // 第二重確認：最終確認執行刪除
+      // 第二重確認
       let secondConfirmed = false;
       if (typeof Swal !== 'undefined') {
         const res2 = await Swal.fire({
@@ -1272,7 +1393,7 @@
             <div style="text-align: left; font-size: 14px; line-height: 1.6;">
               <p style="margin: 0 0 6px 0;">請再次確認要永久刪除：</p>
               <div style="padding: 8px 10px; background: #fff5f5; border: 1px solid #feb2b2; border-radius: 6px; font-weight: 700; color: #c53030;">
-                ${kmlName}
+                ${escapeHtml(kmlName)}
               </div>
             </div>
           `,
@@ -1287,7 +1408,7 @@
         secondConfirmed = Boolean(
           await window.showConfirmationModal(
             '最終確認刪除（2/2）',
-            `請再次確認永久刪除圖層「<b>${kmlName}</b>」與其清查紀錄。`
+            `請再次確認永久刪除圖層「<b>${escapeHtml(kmlName)}</b>」與其清查紀錄。`
           )
         );
       } else {
@@ -1296,14 +1417,37 @@
 
       if (!secondConfirmed) return;
 
-      try {
-        await getKmlCollectionRef().doc(kmlIdToDelete).delete();
+      isDeletingKml = true;
+      els.deleteSelectedKmlBtn.disabled = true;
+      if (els.triggerDeleteBtn) els.triggerDeleteBtn.disabled = true;
 
-        if (typeof window.cleanupAuditData === 'function' && kmlName) {
-          console.log(`[系統] 觸發清查資料清理: ${kmlName}`);
-          await window.cleanupAuditData(kmlName);
+      try {
+        const docRef = getKmlCollectionRef().doc(kmlIdToDelete);
+        let hadAuditFlag = Boolean(window.globalAuditConfigs?.[kmlIdToDelete]?.isAuditing);
+
+        try {
+          const snap = await docRef.get();
+          if (snap.exists && snap.data()?.isAuditing) {
+            hadAuditFlag = true;
+          }
+        } catch (readErr) {
+          console.warn('[刪除前檢查] 讀取圖層旗標略過:', readErr);
         }
 
+        // 1. 先清子資源（不主動建立資料夾或空子集合）
+        await cleanupLayerAuditResources(kmlIdToDelete, kmlName, hadAuditFlag);
+
+        // 2. 再刪主文件
+        await docRef.delete();
+
+        // 3. 清理本地快取與記憶體狀態
+        if (window.globalAuditConfigs) delete window.globalAuditConfigs[kmlIdToDelete];
+        if (window.auditLayersState) delete window.auditLayersState[kmlIdToDelete];
+        if (getStoredPinnedKmlId() === kmlIdToDelete) {
+          setStoredPinnedKmlId('');
+        }
+
+        // 4. 廣播 metadata/sync
         const now = Date.now();
         lastSeenSyncTs = now;
         localStorage.setItem('kml_list_last_sync', String(now));
@@ -1325,6 +1469,13 @@
       } catch (error) {
         console.error("刪除失敗:", error);
         window.showMessage?.('刪除失敗', error.message);
+      } finally {
+        isDeletingKml = false;
+        if (els.triggerDeleteBtn) els.triggerDeleteBtn.disabled = false;
+        if (els.deleteSelectedKmlBtn) {
+          const canEdit = (window.currentUserRole === 'owner' || window.currentUserRole === 'editor');
+          els.deleteSelectedKmlBtn.disabled = !(canEdit && currentKmlLayers.length > 0);
+        }
       }
     });
   }
@@ -1344,3 +1495,4 @@
     };
   }
 })();
+```[cite: 4]
