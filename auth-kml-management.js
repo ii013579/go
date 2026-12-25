@@ -7,7 +7,7 @@
   // 一、核心設定、狀態與共用工具
   // =====================================================================
 
-  // --- 1.1 DOM 快取與全域狀態變數 ---
+  // --- 1.1 DOM 元素快取 ---
   const $ = id => document.getElementById(id);
 
   const els = {
@@ -52,6 +52,7 @@
     confirmNoBtn: $('confirmNoBtn')
   };
 
+  // --- 1.2 全域狀態與執行旗標 ---
   window.currentUserRole = null;
   window.__processedKmlTexts = new Map();
 
@@ -64,7 +65,10 @@
   let unsubKmlSync = null;
   let lastSeenSyncTs = 0;
 
-  // --- 1.2 路徑參照、角色對照與共用彈窗 ---
+  let isUploadingKml = false;
+  let isDeletingKml = false;
+
+  // --- 1.3 Firestore 與 Storage 路徑參照 ---
   const currentAppId = (typeof appId !== 'undefined') ? appId : 'kmldata-d22fb';
   console.log("[系統] 目前使用的 App ID 路徑:", currentAppId);
 
@@ -78,19 +82,16 @@
     db.collection('artifacts').doc(currentAppId).collection('public').doc('data').collection('users').doc(uid);
 
   const STORAGE_ROOT = `${currentAppId}/storage`;
-  const PINNED_KML_KEY = 'pinnedKmlId';
 
-  let isUploadingKml = false;
-  let isDeletingKml = false;
-
+  // --- 1.4 字串淨化、轉義與角色對照 ---
   const escapeHtml = (str) => {
     if (str == null) return '';
     return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+      .replace(/&/g, '&')
+      .replace(/</g, '<')
+      .replace(/>/g, '>')
+      .replace(/"/g, '"')
+      .replace(/'/g, ''');
   };
 
   const sanitizeFolderName = (rawName, fallback = '') => {
@@ -100,6 +101,19 @@
       .trim();
     return cleaned || fallback;
   };
+
+  const getRoleDisplayName = role => {
+    switch (role) {
+      case 'unapproved': return '未審核';
+      case 'user': return '一般';
+      case 'editor': return '編輯者';
+      case 'owner': return '擁有者';
+      default: return role || '';
+    }
+  };
+
+  // --- 1.5 釘選狀態與選單選項工具 ---
+  const PINNED_KML_KEY = 'pinnedKmlId';
 
   const getStoredPinnedKmlId = () =>
     localStorage.getItem(PINNED_KML_KEY) || localStorage.getItem('pinnedKmlLayerId') || '';
@@ -114,16 +128,6 @@
     }
   };
 
-  const getRoleDisplayName = role => {
-    switch (role) {
-      case 'unapproved': return '未審核';
-      case 'user': return '一般';
-      case 'editor': return '編輯者';
-      case 'owner': return '擁有者';
-      default: return role || '';
-    }
-  };
-
   const createOption = (value, text) => {
     const o = document.createElement('option');
     o.value = value;
@@ -131,6 +135,7 @@
     return o;
   };
 
+  // --- 1.6 共用確認彈窗與進度條控制器 ---
   if (typeof window.showConfirmationModal === 'undefined') {
     window.showConfirmationModal = function (title, message) {
       return new Promise(resolve => {
@@ -165,6 +170,57 @@
       });
     };
   }
+
+  const createActionProgressController = (title, initialText = '處理中...') => {
+    const hasSwal = typeof Swal !== 'undefined';
+    let opened = false;
+    let closed = false;
+
+    const open = () => {
+      if (!hasSwal || opened || closed) return;
+      opened = true;
+      Swal.fire({
+        title: escapeHtml(title),
+        html: `
+          <div style="text-align:left;font-size:14px;">
+            <div id="kmlProgressText" style="margin-bottom:8px;color:#333;">${escapeHtml(initialText)}</div>
+            <div style="width:100%;height:12px;background:#e9ecef;border-radius:999px;overflow:hidden;">
+              <div id="kmlProgressBar" style="width:5%;height:100%;background:#0d6efd;transition:width .25s ease;"></div>
+            </div>
+            <div id="kmlProgressPct" style="margin-top:6px;text-align:right;font-size:12px;color:#666;">5%</div>
+          </div>
+        `,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        showConfirmButton: false
+      });
+    };
+
+    const update = (percent, text) => {
+      const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
+      if (!hasSwal) {
+        if (text) console.log(`[進度 ${clamped}%] ${text}`);
+        return;
+      }
+      open();
+      const bar = document.getElementById('kmlProgressBar');
+      const pctEl = document.getElementById('kmlProgressPct');
+      const textEl = document.getElementById('kmlProgressText');
+      if (bar) bar.style.width = `${clamped}%`;
+      if (pctEl) pctEl.textContent = `${clamped}%`;
+      if (textEl && text) textEl.textContent = text;
+    };
+
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (hasSwal && opened && Swal.isVisible()) {
+        Swal.close();
+      }
+    };
+
+    return { open, update, close };
+  };
 
 
   // =====================================================================
