@@ -91,7 +91,7 @@
       .replace(/</g, '<')
       .replace(/>/g, '>')
       .replace(/"/g, '"')
-      .replace(/'/g, ''');
+      .replace(/'/g, '&#39;');
   };
 
   const sanitizeFolderName = (rawName, fallback = '') => {
